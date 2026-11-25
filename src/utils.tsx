@@ -69,6 +69,7 @@ export const ExpandableTr = ({
         <Tbody isExpanded={expanded}>
             <Tr {...props}>
                 <Td
+                    className="ct-vertical-align-middle"
                     expand={
                         {
                             rowIndex,

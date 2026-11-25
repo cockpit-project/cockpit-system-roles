@@ -287,6 +287,31 @@ class TestSystemRoles(testlib.MachineCase):
         b.wait_in_text("#playbook-execution", "Success")
         b.assert_pixels("#playbook-execution", "run-success", skip_layouts=["mobile"])
 
+        # Cause the playbook to hang and then cancel it
+
+        b.set_checked(self.role_var_row("test_hang") + " input", True)
+        b.click("#playbook-run")
+        b.wait_in_text(self.play_row("linux-system-roles.test"), "Wait indefinitely")
+        b.click("#playbook-stop")
+
+        b.wait_in_text("#playbook-execution", "Aborted")
+        self.expand_play_row("linux-system-roles.test")
+        b.wait_in_text(self.play_tasks("linux-system-roles.test"),
+                       "linux-system-roles.test : Wait indefinitelyaborted")
+        b.assert_pixels("#playbook-execution", "run-aborted", skip_layouts=["mobile"])
+
+        # Break /usr/bin/ansible-playbook and test that exit code and
+        # stderr is displayed.
+
+        m.execute("chmod a-x /usr/bin/ansible-playbook")
+        self.addCleanup(m.execute, "chmod a+x /usr/bin/ansible-playbook")
+
+        b.set_checked(self.role_var_row("test_hang") + " input", False)
+        b.click("#playbook-run")
+        b.wait_in_text("#playbook-execution", "Failed")
+        b.wait_in_text("#playbook-execution", "Exit code 126")
+        b.wait_in_text("#playbook-execution", "Permission denied")
+
         # -> more ideas from coverage
         #
         # - "str/choices" without default
@@ -296,14 +321,12 @@ class TestSystemRoles(testlib.MachineCase):
         # - crash when loading config
         # - crash when loading run.out
         # - crash when loading run.err
-        # - validation of JSON dicts, lists
         # - failure to update config
         # - role without argument_specs.main
         # - updating a role to drop a variable
         # - removing system role completely
         # - skipped task
         # - check run without any needed changes
-        # - cancelling a run
 
 
 if __name__ == '__main__':
