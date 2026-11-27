@@ -14,7 +14,7 @@ import { Card, CardHeader, CardTitle } from '@patternfly/react-core/dist/esm/com
 import { Table, Tbody, Tr, Td } from '@patternfly/react-table';
 import { Bullseye } from '@patternfly/react-core/dist/esm/layouts/Bullseye';
 import { Spinner } from '@patternfly/react-core/dist/esm/components/Spinner';
-import { EmptyState } from '@patternfly/react-core/dist/esm/components/EmptyState';
+import { EmptyState, EmptyStateBody } from '@patternfly/react-core/dist/esm/components/EmptyState';
 import { Button } from '@patternfly/react-core/dist/esm/components/Button';
 import { RhUiTrashIcon, RhUiExternalLinkIcon } from '@patternfly/react-icons';
 import { Modal, ModalBody, ModalHeader, ModalFooter } from '@patternfly/react-core/dist/esm/components/Modal';
@@ -114,7 +114,7 @@ const RemoveRoleDialog = ({
                 titleIconVariant="danger"
             />
             <ModalBody>
-                {_("Removing a system role will lose all its variable settings.")}
+                {_("Removing a system role will lose all its parameter values.")}
             </ModalBody>
             <ModalFooter>
                 <Button
@@ -311,13 +311,11 @@ const ConfiguredRoles = ({
         </Button>
     );
 
-    const selectedRoleConfig = config.config.roles.find(r => r.name === selectedRole) || config.config.roles[0];
+    let body;
+    if (config.config.roles.length > 0) {
+        const selectedRoleConfig = config.config.roles.find(r => r.name === selectedRole) || config.config.roles[0];
 
-    return (
-        <Card id="configured-roles">
-            <CardHeader actions={{ actions }}>
-                <CardTitle>{_("System Roles")}</CardTitle>
-            </CardHeader>
+        body = (
             <TwoResizableColumns>
                 <Table>
                     <Tbody>
@@ -354,6 +352,25 @@ const ConfiguredRoles = ({
                         : null
                 }
             </TwoResizableColumns>
+        );
+    } else {
+        body = (
+            <EmptyState
+                titleText={_("No system roles added")}
+            >
+                <EmptyStateBody>
+                    {_("Add system roles to and edit their parameters.  Run the playbook to apply them to your local machine.")}
+                </EmptyStateBody>
+            </EmptyState>
+        );
+    }
+
+    return (
+        <Card id="configured-roles">
+            <CardHeader actions={{ actions }}>
+                <CardTitle>{_("System Roles")}</CardTitle>
+            </CardHeader>
+            { body }
         </Card>
     );
 };
