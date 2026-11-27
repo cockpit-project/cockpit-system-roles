@@ -423,11 +423,26 @@ export const EditVariable = ({
     spec: Option,
 }) => {
     const conf_v = role.vars[name];
-
-    let stored_value: string | undefined = conf_v?.value;
     const type = spec.type || "str";
 
+    const stored_value: string | undefined = conf_v?.value;
+    let default_value: string | undefined;
     let displayed_value: string;
+
+    if (has_default(spec)) {
+        // For types with a specific editing widget, we need the
+        // default as JSON since those widgets parse it as JSON.
+        // For types that use EditRaw, we want it as YAML, since
+        // giving the default to the user as JSON would be weird.
+
+        const json_types = ["str", "int", "float", "bool", "path"];
+
+        if (json_types.includes(type))
+            default_value = JSON.stringify(spec.default);
+        else
+            default_value = spec.default_yaml || "";
+    }
+
     if (stored_value === undefined) {
         // We always come up with a value to display.  For variables
         // with a default, it's the default.  Variables without a
@@ -436,18 +451,8 @@ export const EditVariable = ({
         // times.  So we use something that is a reasonable starting
         // point for editing.
 
-        if (has_default(spec)) {
-            // For types with a specific editing widget, we need the
-            // default as JSON since those widgets parse it as JSON.
-            // For types that use EditRaw, we want it as YAML, since
-            // giving the default to the user as JSON would be weird.
-
-            const json_types = ["str", "int", "float", "bool", "path"];
-
-            if (json_types.includes(type))
-                displayed_value = JSON.stringify(spec.default);
-            else
-                displayed_value = spec.default_yaml || "";
+        if (default_value !== undefined) {
+            displayed_value = default_value;
         } else {
             if (type === "str" && spec.choices)
                 displayed_value = JSON.stringify(spec.choices[0]);
@@ -463,7 +468,7 @@ export const EditVariable = ({
     } else
         displayed_value = stored_value;
 
-    const need_checkbox = !has_default(spec);
+    const need_checkbox = (default_value === undefined);
     const disabled = need_checkbox && (stored_value === undefined || !!conf_v?.disabled);
 
     async function update(val: string) {
@@ -511,13 +516,16 @@ export const EditVariable = ({
     if (!disabled)
         error = validate_value(displayed_value, spec);
 
-    let helper_text;
-    if (error)
-        helper_text = (
-            <HelperText>
-                <HelperTextItem variant="error">{error}</HelperTextItem>
-            </HelperText>
-        );
+    const changed_from_default = default_value !== undefined && default_value !== displayed_value;
+    const changed_since_last_run = false;
+
+    const helper_text = (
+        <HelperText>
+            { changed_from_default && <HelperTextItem>{_("changed from default")}</HelperTextItem> }
+            { changed_since_last_run && <HelperTextItem>{_("changed since last run")}</HelperTextItem> }
+            { error && <HelperTextItem variant="error">{error}</HelperTextItem> }
+        </HelperText>
+    );
 
     if (need_checkbox) {
         comp = (
