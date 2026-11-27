@@ -64,10 +64,14 @@ class TestSystemRoles(testlib.MachineCase):
         b.wait_visible("#playbook-run[aria-disabled]")
         b.wait_visible("#playbook-check[aria-disabled]")
 
-        # Add the "nbde_server" role
+        # Add the "nbde_server" and "nbde_client" roles
 
         b.click("#add-role")
+        b.click("#add-role-modal tr:contains('linux-system-roles.nbde_client')")
         b.click("#add-role-modal tr:contains('linux-system-roles.nbde_server')")
+        b.click("#add-role-modal tr:contains('linux-system-roles.firewall')") # this as well?
+        b.click("#add-role-modal tr:contains('linux-system-roles.firewall')") # no, changed my mind
+        b.click("#add-role-modal button:contains(Add roles)")
         b.wait_not_present("#add-role-modal")
 
         # Add the "test" role, nbde_server should not be offered
@@ -76,13 +80,23 @@ class TestSystemRoles(testlib.MachineCase):
         b.wait_visible("#add-role-modal tr:contains('linux-system-roles.test')")
         b.wait_not_present("#add-role-modal tr:contains('linux-system-roles.nbde_server')")
         b.click("#add-role-modal tr:contains('linux-system-roles.test')")
+        b.click("#add-role-modal button:contains(Add roles)")
         b.wait_not_present("#add-role-modal")
 
         # Switch between roles
 
+        b.wait_text("#role-edit h2", "nbde_client")
+        b.click(self.role_row("linux-system-roles.nbde_server") + " td:nth-child(2)")
         b.wait_text("#role-edit h2", "nbde_server")
         b.click(self.role_row("linux-system-roles.test") + " td:nth-child(2)")
         b.wait_text("#role-edit h2", "test")
+
+        # Remove "nbde_client"
+
+        b.select_PF(self.role_row("linux-system-roles.nbde_client") + " button.pf-v6-c-menu-toggle", "Remove")
+        b.wait_in_text("#remove-role-modal", "Permanently remove system role nbde_client?")
+        b.click("#remove-role-modal button:contains('Remove role')")
+        b.wait_not_present(self.role_row("linux-system-roles.nbde_client"))
 
         # Disable "nbde_server"
 
