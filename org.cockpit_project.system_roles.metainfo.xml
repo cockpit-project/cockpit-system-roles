@@ -2,7 +2,7 @@
 <component type="addon">
   <id>org.cockpit_project.system_roles</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <name>Starter Kit</name>
+  <name>System Roles</name>
   <summary>Manage your local machine with Ansible and System Roles</summary>
   <description>
     <p>
