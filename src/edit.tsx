@@ -378,7 +378,7 @@ const EditPath = ({
             fileChooserProps={
                 {
                     title: _("Select something"),
-                    onlyDirectories: true,
+                    allowDirectories: true,
                 }
             }
         />
