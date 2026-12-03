@@ -174,8 +174,10 @@ class TestSystemRoles(testlib.MachineCase):
         def test_valid_int(val):
             b.set_input_text(self.role_var_row("test_int") + " input", "twelve")
             b.wait_in_text(self.role_var_row("test_int") + " .pf-v6-c-helper-text", "Must be an integer")
+            b.wait_in_text(self.role_row("linux-system-roles.test"), "Invalid parameter values")
             b.set_input_text(self.role_var_row("test_int") + " input", val)
             b.wait_not_present(self.role_var_row("test_int") + " .pf-v6-c-helper-text")
+            b.wait_not_in_text(self.role_row("linux-system-roles.test"), "Invalid parameter values")
 
         def test_invalid_int(val):
             b.set_input_text(self.role_var_row("test_int") + " input", val)

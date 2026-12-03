@@ -30,7 +30,7 @@ import {
     short_role_name,
 } from "./utils";
 import { AppConfig, RoleConfig, update_variable } from "./config";
-import { SystemRoles, Option } from "./roles";
+import { SystemRole, SystemRoles, Option } from "./roles";
 
 import validate_yaml_py from "./validate-yaml.py";
 
@@ -385,45 +385,15 @@ const EditPath = ({
     );
 };
 
-function validate_value(value: string, spec: Option) {
-    // We only need to validate variables that are edited via the
-    // EditDirect component.  The rest are guaranteed to be valid by
-    // construction.
-
-    // Numbers are surprisingly tricky. JSON and YAML and the PyYAML
-    // implementation used by Ansible don't seem to agree on their
-    // syntax.  For example, "1e2" is a number in JSON (and the
-    // "Number" constructor) but not for PyYAML.
-    //
-    // If "1e2" is used as a port with the nbde_server role, for
-    // example, it passes the argument validation done by
-    // argument_specs.yml and any other checks performed by the role
-    // tasks. However, it will end up verbatim as "ListenStream=2e3"
-    // in the systemd override file, which is invalid and systemd wont
-    // even load it.  Also, the selinux part of the role will fail
-    // with
-    //
-    //    ValueError: invalid literal for int() with base 10: '2e3'
-    //
-    // So we are super conservative here and don't allow scientific
-    // notation or octal prefixes or anything beyond third grade math.
-
-    if (spec.type === "int") {
-        if (!value.trim().match(/^-?(0|[1-9][0-9]*)$/))
-            return _("Must be an integer");
-    } else if (spec.type === "float") {
-        if (!value.trim().match(/^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/))
-            return _("Must be a number");
-    }
-}
-
 export const EditVariable = ({
     config,
+    validation,
     role,
     name,
     spec,
 } : {
     config: AppConfig,
+    validation: string | undefined,
     role: RoleConfig,
     name: string,
     spec: Option,
@@ -495,15 +465,11 @@ export const EditVariable = ({
         }
     }
 
-    let error;
-    if (value !== undefined)
-        error = validate_value(value, spec);
-
     let helper_text;
-    if (error)
+    if (validation)
         helper_text = (
             <HelperText>
-                <HelperTextItem variant="error">{error}</HelperTextItem>
+                <HelperTextItem variant="error">{validation}</HelperTextItem>
             </HelperText>
         );
 
@@ -547,19 +513,88 @@ export const EditVariable = ({
         );
 };
 
-export function validate_all(config: AppConfig, system_roles: SystemRoles): boolean {
-    function validate_role(role: RoleConfig) {
-        if (!role.enabled)
-            return true;
-        const system_role = system_roles[role.name];
-        return Object.entries(system_role.arguments?.argument_specs?.main?.options || {}).every(
-            ([name, spec]) => {
-                const conf_v = role.vars[name];
-                const value = conf_v?.value;
-                return value === undefined || (validate_value(value, spec) === undefined);
+function validate_value(value: string, spec: Option) {
+    // We only need to validate variables that are edited via the
+    // EditDirect component.  The rest are guaranteed to be valid by
+    // construction.
+
+    // Numbers are surprisingly tricky. JSON and YAML and the PyYAML
+    // implementation used by Ansible don't seem to agree on their
+    // syntax.  For example, "1e2" is a number in JSON (and the
+    // "Number" constructor) but not for PyYAML.
+    //
+    // If "1e2" is used as a port with the nbde_server role, for
+    // example, it passes the argument validation done by
+    // argument_specs.yml and any other checks performed by the role
+    // tasks. However, it will end up verbatim as "ListenStream=2e3"
+    // in the systemd override file, which is invalid and systemd wont
+    // even load it.  Also, the selinux part of the role will fail
+    // with
+    //
+    //    ValueError: invalid literal for int() with base 10: '2e3'
+    //
+    // So we are super conservative here and don't allow scientific
+    // notation or octal prefixes or anything beyond third grade math.
+
+    if (spec.type === "int") {
+        if (!value.trim().match(/^-?(0|[1-9][0-9]*)$/))
+            return _("Must be an integer");
+    } else if (spec.type === "float") {
+        if (!value.trim().match(/^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/))
+            return _("Must be a number");
+    }
+}
+
+export interface RoleValidation {
+    invalid: boolean;
+    var_errors: Record<string, string | undefined>;
+}
+
+function validate_role(role: RoleConfig, system_role: SystemRole): RoleValidation {
+    const result: RoleValidation = {
+        invalid: false,
+        var_errors: { },
+    };
+
+    if (!role.enabled)
+        return result;
+
+    for (const [name, spec] of Object.entries(system_role.arguments?.argument_specs?.main?.options || {})) {
+        const conf_v = role.vars[name];
+        const value: string | undefined = (conf_v && conf_v.value !== undefined) ? conf_v.value : undefined;
+        if (value !== undefined) {
+            const err = validate_value(value, spec);
+            if (err) {
+                result.invalid = true;
+                result.var_errors[name] = err;
             }
-        );
+        }
     }
 
-    return config.config.roles.every(validate_role);
+    return result;
+}
+
+export interface Validation {
+    invalid: boolean;
+    role_errors: Record<string, RoleValidation>;
+}
+
+export function validate_all(config: AppConfig, system_roles: SystemRoles): Validation {
+    const result: Validation = {
+        invalid: false,
+        role_errors: { },
+    };
+
+    for (const role of config.config.roles) {
+        const system_role = system_roles[role.name];
+        if (system_role) {
+            const err = validate_role(role, system_role);
+            if (err.invalid) {
+                result.invalid = true;
+                result.role_errors[role.name] = err;
+            }
+        }
+    }
+
+    return result;
 }
