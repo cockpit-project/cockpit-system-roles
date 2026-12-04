@@ -33,9 +33,9 @@ def render_defaults(arguments):
                 if "default" in spec:
                     spec["default_yaml"] = dump_yaml(spec["default"])
 
-def import_system_role (path):
+def import_system_role (collection, path):
     res = {
-        "name": os.path.basename(path),
+        "name": collection + "." + os.path.basename(path),
     }
     meta = read_yaml(os.path.join(path, "meta", "main.yml"))
     if meta:
@@ -46,7 +46,10 @@ def import_system_role (path):
         res["arguments"] = arguments
     return res
 
-roles = [ import_system_role(path) for path in glob.glob("/usr/share/ansible/roles/linux-system-roles.*") ]
+collection = sys.argv[1]
+pattern = os.path.join("/usr/share/ansible/collections/ansible_collections", *collection.split("."), "roles", "*")
+
+roles = [ import_system_role(collection, path) for path in glob.glob(pattern) ]
 
 sys.stdout.write(json.dumps({ "roles": roles }))
 sys.stdout.write("\n")
