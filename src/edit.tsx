@@ -6,7 +6,6 @@
 
 import cockpit from 'cockpit';
 import React, { useState } from 'react';
-import { Checkbox } from '@patternfly/react-core/dist/esm/components/Checkbox';
 import { SimpleSelect } from 'cockpit-components-simple-select';
 import { Switch } from '@patternfly/react-core/dist/esm/components/Switch';
 import { HelperText, HelperTextItem } from '@patternfly/react-core/dist/esm/components/HelperText';
@@ -29,8 +28,8 @@ import {
     shortenstart,
     short_role_name,
 } from "./utils";
-import { AppConfig, RoleConfig, update_variable } from "./config";
-import { SystemRoles, Option } from "./roles";
+import { AppConfig, RoleConfig, VarConfig, update_variable } from "./config";
+import { SystemRole, SystemRoles, Option } from "./roles";
 
 import validate_yaml_py from "./validate-yaml.py";
 
@@ -128,9 +127,11 @@ function has_default(spec: Option) {
 }
 
 const EditDirect = ({
+    disabled,
     value,
     update,
 } : {
+    disabled: boolean,
     value: string,
     update: (val: string) => Promise<void>,
 }) => {
@@ -138,6 +139,7 @@ const EditDirect = ({
         <DebouncedTextInput
             value={value}
             onChange={update}
+            disabled={disabled}
         />
     );
 };
@@ -265,16 +267,18 @@ const EditRaw = ({
     description,
     value,
     update,
+    disabled,
 } : {
     name: string,
     description: string | string[] | undefined,
     value: string,
     update: (val: string) => Promise<void>,
+    disabled: boolean,
 }) => {
     const Dialogs = useDialogs();
 
     return (
-        <Split className="ct-raw-value">
+        <Split className={disabled ? "ct-raw-value-disabled" : "ct-raw-value"}>
             <SplitItem isFilled>
                 <Content component={ContentVariants.pre}>
                     {value}
@@ -284,6 +288,7 @@ const EditRaw = ({
                 <Button
                     variant="plain"
                     icon={<RhUiEditIcon />}
+                    isAriaDisabled={disabled}
                     onClick={
                         () => Dialogs.show(
                             <EditRawDialog
@@ -303,14 +308,17 @@ const EditRaw = ({
 const EditStr = ({
     value,
     update,
+    disabled,
 } : {
     value: string,
     update: (val: string) => Promise<void>,
+    disabled: boolean,
 }) => {
     return (
         <DebouncedTextInput
             value={JSON_parse_type(value, "")}
             onChange={val => update(JSON.stringify(val))}
+            disabled={disabled}
         />
     );
 };
@@ -319,16 +327,19 @@ const EditChoices = ({
     value,
     update,
     choices,
+    disabled,
 } : {
     value: string,
     update: (val: string) => Promise<void>,
     choices: string[],
+    disabled: boolean,
 }) => {
     // XXX - we use a debouncer to make the "Run" button wait for our update promise to settle...
     const debouncer = useDebouncer();
 
     return (
         <SimpleSelect<string>
+            isDisabled={disabled}
             selected={JSON_parse_type(value, choices[0])}
             options={choices.map(c => ({ value: c, content: c }))}
             onSelect={
@@ -343,9 +354,11 @@ const EditChoices = ({
 const EditBool = ({
     value,
     update,
+    disabled,
 } : {
     value: string,
     update: (val: string) => Promise<void>,
+    disabled: boolean,
 }) => {
     // XXX - we use a debouncer to make the "Run" button wait for our update promise to settle...
     const debouncer = useDebouncer();
@@ -353,6 +366,7 @@ const EditBool = ({
     const v = JSON_parse_type(value, false);
     return (
         <Switch
+            isDisabled={disabled}
             isChecked={v}
             label={v ? _("True") : _("False")}
             onChange={
@@ -367,12 +381,15 @@ const EditBool = ({
 const EditPath = ({
     value,
     update,
+    disabled,
 } : {
     value: string,
     update: (val: string) => Promise<void>,
+    disabled: boolean,
 }) => {
     return (
         <DebouncedFileChooserInput
+            disabled={disabled}
             value={JSON_parse_type(value, "")}
             onChange={val => update(JSON.stringify(val))}
             fileChooserProps={
@@ -382,6 +399,152 @@ const EditPath = ({
                 }
             }
         />
+    );
+};
+
+export const EditVariable = ({
+    config,
+    validation,
+    role,
+    name,
+    spec,
+} : {
+    config: AppConfig,
+    validation: string | undefined,
+    role: RoleConfig,
+    name: string,
+    spec: Option,
+}) => {
+    const conf_v: VarConfig = role.vars[name] || { };
+
+    const stored_value = conf_v.value;
+    const type = spec.type || "str";
+
+    let displayed_value: string;
+    if (stored_value === undefined) {
+        // We always come up with a value to display.  For variables
+        // with a default, it's the default.  Variables without a
+        // default and without a value need to be explicitly enabled,
+        // but we want to show the editing widget for them at all
+        // times.  So we use something that is a reasonable starting
+        // point for editing.
+
+        if (has_default(spec)) {
+            // For types with a specific editing widget, we need the
+            // default as JSON since those widgets parse it as JSON.
+            // For types that use EditRaw, we want it as YAML, since
+            // giving the default to the user as JSON would be weird.
+
+            const json_types = ["str", "int", "float", "bool", "path"];
+
+            if (json_types.includes(type))
+                displayed_value = JSON.stringify(spec.default);
+            else
+                displayed_value = spec.default_yaml || "";
+        } else {
+            if (type === "str" && spec.choices)
+                displayed_value = JSON.stringify(spec.choices[0]);
+            else if (type === "str")
+                displayed_value = '""';
+            else if (type === "bool")
+                displayed_value = "false";
+            else if (type === "path")
+                displayed_value = '""';
+            else
+                displayed_value = "";
+        }
+    } else
+        displayed_value = stored_value;
+
+    const need_checkbox = !has_default(spec);
+    const disabled = need_checkbox && (stored_value === undefined || !!conf_v.disabled);
+
+    async function update(val: string) {
+        await update_variable(config, role.name, name, { ...conf_v, value: val });
+    }
+
+    let comp;
+    if (type === "str" && spec.choices)
+        comp = <EditChoices disabled={disabled} value={displayed_value} update={update} choices={spec.choices} />;
+    else if (type === "str")
+        comp = <EditStr disabled={disabled} value={displayed_value} update={update} />;
+    else if (type === "bool")
+        comp = <EditBool disabled={disabled} value={displayed_value} update={update} />;
+    else if (type === "path")
+        comp = <EditPath disabled={disabled} value={displayed_value} update={update} />;
+    else if (type === "int") {
+        comp = (
+            <EditDirect
+                disabled={disabled}
+                value={displayed_value}
+                update={update}
+            />
+        );
+    } else if (type === "float") {
+        comp = (
+            <EditDirect
+                disabled={disabled}
+                value={displayed_value}
+                update={update}
+            />
+        );
+    } else {
+        comp = (
+            <EditRaw
+                disabled={disabled}
+                name={shortenstart(short_role_name(role.name) + "_", name)}
+                description={spec.description}
+                value={displayed_value}
+                update={
+                    async (val: string) => {
+                        await update_variable(config, role.name, name, { ...conf_v, value: val, do_jinja2: true });
+                    }
+                }
+            />
+        );
+    }
+
+    let helper_text;
+    if (validation)
+        helper_text = (
+            <HelperText>
+                <HelperTextItem variant="error">{validation}</HelperTextItem>
+            </HelperText>
+        );
+
+    if (need_checkbox) {
+        comp = (
+            <Split hasGutter>
+                <SplitItem isFilled>
+                    {comp}
+                </SplitItem>
+                <SplitItem>
+                    <Switch
+                        id={role.name + "/" + name}
+                        isChecked={!disabled}
+                        onChange={
+                            async (_event, checked) => {
+                                if (checked) {
+                                    // Remove "disabled" from conf_v.
+                                    const { disabled, ...new_conf_v } = conf_v;
+                                    disabled; // eslint-disable-line @typescript-eslint/no-unused-expressions
+                                    await update_variable(config, role.name, name, { ...new_conf_v, value: displayed_value });
+                                } else {
+                                    await update_variable(config, role.name, name, { ...conf_v, disabled: true });
+                                }
+                            }
+                        }
+                    />
+                </SplitItem>
+            </Split>
+        );
+    }
+
+    return (
+        <>
+            {comp}
+            {helper_text}
+        </>
     );
 };
 
@@ -417,149 +580,56 @@ function validate_value(value: string, spec: Option) {
     }
 }
 
-export const EditVariable = ({
-    config,
-    role,
-    name,
-    spec,
-} : {
-    config: AppConfig,
-    role: RoleConfig,
-    name: string,
-    spec: Option,
-}) => {
-    const conf_v = role.vars[name];
+export interface RoleValidation {
+    invalid: boolean;
+    var_errors: Record<string, string | undefined>;
+}
 
-    let value: string | undefined = conf_v?.value;
-    const type = spec.type || "str";
+function validate_role(role: RoleConfig, system_role: SystemRole): RoleValidation {
+    const result: RoleValidation = {
+        invalid: false,
+        var_errors: { },
+    };
 
-    if (has_default(spec)) {
-        if (value === undefined) {
-            // For types with a specific editing widget, we need the
-            // default as JSON since those widgets parse it as JSON.
-            // For types that use EditRaw, we want it as YAML, since
-            // giving the default to the user as JSON would be weird.
+    if (!role.enabled)
+        return result;
 
-            const json_types = ["str", "int", "float", "bool", "path"];
-
-            if (json_types.includes(type))
-                value = JSON.stringify(spec.default);
-            else
-                value = spec.default_yaml;
-        }
-    }
-
-    const need_checkbox = !has_default(spec);
-
-    async function update(val: string | undefined) {
-        await update_variable(config, role.name, name, val === undefined ? undefined : { value: val });
-    }
-
-    let comp;
-    if (value !== undefined) {
-        if (type === "str" && spec.choices)
-            comp = <EditChoices value={value} update={update} choices={spec.choices} />;
-        else if (type === "str")
-            comp = <EditStr value={value} update={update} />;
-        else if (type === "bool")
-            comp = <EditBool value={value} update={update} />;
-        else if (type === "path")
-            comp = <EditPath value={value} update={update} />;
-        else if (type === "int") {
-            comp = (
-                <EditDirect
-                    value={value}
-                    update={update}
-                />
-            );
-        } else if (type === "float") {
-            comp = (
-                <EditDirect
-                    value={value}
-                    update={update}
-                />
-            );
-        } else {
-            comp = (
-                <EditRaw
-                    name={shortenstart(short_role_name(role.name) + "_", name)}
-                    description={spec.description}
-                    value={value}
-                    update={
-                        async (val: string) => {
-                            await update_variable(config, role.name, name, { value: val, do_jinja2: true });
-                        }
-                    }
-                />
-            );
-        }
-    }
-
-    let error;
-    if (value !== undefined)
-        error = validate_value(value, spec);
-
-    let helper_text;
-    if (error)
-        helper_text = (
-            <HelperText>
-                <HelperTextItem variant="error">{error}</HelperTextItem>
-            </HelperText>
-        );
-
-    if (need_checkbox)
-        return (
-            <>
-                <Checkbox
-                    id={role.name + "/" + name}
-                    label={_("Provide a value for this variable")}
-                    isChecked={value !== undefined}
-                    onChange={
-                        (_event, checked) => {
-                            if (checked && value === undefined) {
-                                if (type === "str" && spec.choices)
-                                    update(JSON.stringify(spec.choices[0]));
-                                else if (type === "str")
-                                    update("\"\"");
-                                else if (type === "bool")
-                                    update("false");
-                                else if (type === "path")
-                                    update("\"\"");
-                                else
-                                    update("");
-                            } else if (!checked) {
-                                update(undefined);
-                            }
-                        }
-                    }
-                />
-                <br />
-                {comp}
-                {helper_text}
-            </>
-        );
-    else
-        return (
-            <>
-                {comp}
-                {helper_text}
-            </>
-        );
-};
-
-export function validate_all(config: AppConfig, system_roles: SystemRoles): boolean {
-    function validate_role(role: RoleConfig) {
-        if (!role.enabled)
-            return true;
-        const system_role = system_roles[role.name];
-        return Object.entries(system_role.arguments?.argument_specs?.main?.options || {}).every(
-            ([name, spec]) => {
-                const conf_v = role.vars[name];
-                const value = conf_v?.value;
-                return value === undefined || (validate_value(value, spec) === undefined);
+    for (const [name, spec] of Object.entries(system_role.arguments?.argument_specs?.main?.options || {})) {
+        const conf_v = role.vars[name];
+        const value: string | undefined = conf_v?.value;
+        if (value !== undefined && !conf_v?.disabled) {
+            const err = validate_value(value, spec);
+            if (err) {
+                result.invalid = true;
+                result.var_errors[name] = err;
             }
-        );
+        }
     }
 
-    return config.config.roles.every(validate_role);
+    return result;
+}
+
+export interface Validation {
+    invalid: boolean;
+    role_errors: Record<string, RoleValidation>;
+}
+
+export function validate_all(config: AppConfig, system_roles: SystemRoles): Validation {
+    const result: Validation = {
+        invalid: false,
+        role_errors: { },
+    };
+
+    for (const role of config.config.roles) {
+        const system_role = system_roles[role.name];
+        if (system_role) {
+            const err = validate_role(role, system_role);
+            if (err.invalid) {
+                result.invalid = true;
+                result.role_errors[role.name] = err;
+            }
+        }
+    }
+
+    return result;
 }

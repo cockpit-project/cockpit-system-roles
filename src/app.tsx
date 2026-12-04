@@ -22,13 +22,17 @@ import { Switch } from '@patternfly/react-core/dist/esm/components/Switch';
 import { DropdownItem } from '@patternfly/react-core/dist/esm/components/Dropdown';
 import { Divider } from '@patternfly/react-core/dist/esm/components/Divider';
 import { Title } from '@patternfly/react-core/dist/esm/components/Title';
+import { Label, LabelStatus } from '@patternfly/react-core/dist/esm/components/Label';
 
 import { shortenstart, short_role_name, Description, KebabMenu, TwoResizableColumns } from "./utils";
 import { ToastArea } from "./toaster";
 import { useAppConfig, AppConfig, RoleConfig, add_role, remove_role, enable_role } from "./config";
 import { useSystemRoles, SystemRole, SystemRoles, Option } from "./roles";
 import { PlaybookExecution } from "./run";
-import { EditVariable } from "./edit";
+import { EditVariable, Validation, RoleValidation, validate_all } from "./edit";
+import { Split, SplitItem } from '@patternfly/react-core/dist/esm/layouts/Split';
+import { Form, FormGroup, FormHelperText } from '@patternfly/react-core/dist/esm/components/Form';
+import { HelperText, HelperTextItem } from '@patternfly/react-core/dist/esm/components/HelperText';
 
 const _ = cockpit.gettext;
 
@@ -143,44 +147,51 @@ const RemoveRoleDialog = ({
 const VarRow = ({
     config,
     role,
+    validation,
     name,
     spec,
 } : {
     config: AppConfig,
     role: RoleConfig,
+    validation: string | undefined,
     name: string,
     spec: Option,
 }) => {
     const short_name = short_role_name(role.name);
     return (
-        <div data-var={name}>
-            <div className="ct-row-skip ct-top-border" />
-            <div className="ct-row-skip">
-                <b>{shortenstart(short_name + "_", name)}</b> ({spec.type})
-            </div>
-            <div className="ct-row-skip">
-                <EditVariable
-                    config={config}
-                    role={role}
-                    name={name}
-                    spec={spec}
-                />
-            </div>
-            <div className="ct-row-skip">
-                <Description>
-                    {spec.description}
-                </Description>
-            </div>
-        </div>
+        <FormGroup
+            data-var={name}
+            label={shortenstart(short_name + "_", name)}
+            labelInfo={"(" + (spec.type || "str") + ")"}
+        >
+            <EditVariable
+                config={config}
+                validation={validation}
+                role={role}
+                name={name}
+                spec={spec}
+            />
+            <FormHelperText>
+                <HelperText>
+                    <HelperTextItem>
+                        <Description>
+                            {spec.description}
+                        </Description>
+                    </HelperTextItem>
+                </HelperText>
+            </FormHelperText>
+        </FormGroup>
     );
 };
 
 const RolePanel = ({
     config,
+    validation,
     role,
     system_role,
 } : {
     config: AppConfig,
+    validation: RoleValidation | undefined,
     role: RoleConfig,
     system_role: SystemRole,
 }) => {
@@ -192,33 +203,39 @@ const RolePanel = ({
             <Description>
                 {system_role.meta?.galaxy_info?.description}
             </Description>
-            {
-                Object.entries(system_role.arguments?.argument_specs?.main?.options || {}).map(
-                    ([name, spec]) => {
-                        return (
-                            <VarRow
-                                key={name}
-                                config={config}
-                                role={role}
-                                name={name}
-                                spec={spec}
-                            />
-                        );
-                    }
-                )
-            }
-            <div className="ct-row-skip" />
+            <br />
+            <Form isHorizontal className="ct-wide-form">
+                {
+                    Object.entries(system_role.arguments?.argument_specs?.main?.options || {}).map(
+                        ([name, spec]) => {
+                            return (
+                                <VarRow
+                                    key={name}
+                                    config={config}
+                                    validation={validation?.var_errors[name]}
+                                    role={role}
+                                    name={name}
+                                    spec={spec}
+                                />
+                            );
+                        }
+                    )
+                }
+            </Form>
+            <br />
         </div>
     );
 };
 
 const RoleRow = ({
     config,
+    validation,
     role,
     isSelected,
     onSelect,
 } : {
     config: AppConfig,
+    validation: Validation,
     role: RoleConfig,
     isSelected: boolean,
     onSelect: () => void,
@@ -248,7 +265,22 @@ const RoleRow = ({
             <Td
                 onClick={onSelect}
             >
-                <b>{short_name}</b>
+                <Split hasGutter>
+                    <SplitItem isFilled>
+                        <b>{short_name}</b>
+                    </SplitItem>
+                    <SplitItem>
+                        {
+                            validation.role_errors[role.name]?.invalid &&
+                                <Label
+                                    isCompact
+                                    status={LabelStatus.danger}
+                                >
+                                    {_("Invalid parameter values")}
+                                </Label>
+                        }
+                    </SplitItem>
+                </Split>
             </Td>
             <Td modifier="fitContent" hasAction>
                 <KebabMenu
@@ -285,9 +317,11 @@ const RoleRow = ({
 const ConfiguredRoles = ({
     config,
     roles,
+    validation,
 } : {
     config: AppConfig
     roles: SystemRoles,
+    validation: Validation,
 }) => {
     const Dialogs = useDialogs();
     const [selectedRole, setSelectedRole] = useState<string>("");
@@ -326,6 +360,7 @@ const ConfiguredRoles = ({
                                         return (
                                             <RoleRow
                                                 config={config}
+                                                validation={validation}
                                                 key={role.name}
                                                 role={role}
                                                 isSelected={role === selectedRoleConfig}
@@ -345,6 +380,7 @@ const ConfiguredRoles = ({
                         ? (
                             <RolePanel
                                 config={config}
+                                validation={validation.role_errors[selectedRoleConfig.name]}
                                 role={selectedRoleConfig}
                                 system_role={roles[selectedRoleConfig.name]}
                             />
@@ -414,10 +450,12 @@ const MainSection = ({
             </Bullseye>
         );
 
+    const validation = validate_all(config, roles);
+
     return (
         <>
-            <ConfiguredRoles config={config} roles={roles} />
-            <PlaybookExecution config={config} system_roles={roles} />
+            <ConfiguredRoles config={config} roles={roles} validation={validation} />
+            <PlaybookExecution config={config} system_roles={roles} validation={validation} />
         </>
     );
 };
