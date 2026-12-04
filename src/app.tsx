@@ -6,7 +6,7 @@
 
 import cockpit from 'cockpit';
 import React, { useState } from 'react';
-import { useDialogs, WithDialogs } from "dialogs";
+import { Dialogs, useDialogs, WithDialogs } from "dialogs";
 import { superuser } from "superuser";
 
 import { Page, PageSection } from '@patternfly/react-core/dist/esm/components/Page';
@@ -16,16 +16,22 @@ import { Bullseye } from '@patternfly/react-core/dist/esm/layouts/Bullseye';
 import { Spinner } from '@patternfly/react-core/dist/esm/components/Spinner';
 import { EmptyState, EmptyStateBody } from '@patternfly/react-core/dist/esm/components/EmptyState';
 import { Button } from '@patternfly/react-core/dist/esm/components/Button';
-import { RhUiTrashIcon, RhUiExternalLinkIcon } from '@patternfly/react-icons';
+import { RhUiTrashIcon, RhUiExternalLinkIcon, RhUiAddCircleIcon } from '@patternfly/react-icons';
 import { Modal, ModalBody, ModalHeader, ModalFooter } from '@patternfly/react-core/dist/esm/components/Modal';
 import { Switch } from '@patternfly/react-core/dist/esm/components/Switch';
 import { DropdownItem } from '@patternfly/react-core/dist/esm/components/Dropdown';
 import { Divider } from '@patternfly/react-core/dist/esm/components/Divider';
 import { Title } from '@patternfly/react-core/dist/esm/components/Title';
 
-import { shortenstart, short_role_name, Description, KebabMenu, TwoResizableColumns } from "./utils";
+import {
+    shortenstart, short_role_name,
+    Description,
+    KebabMenu,
+    TwoResizableColumns,
+    DragTable, DragTableRow,
+} from "./utils";
 import { ToastArea } from "./toaster";
-import { useAppConfig, AppConfig, RoleConfig, add_role, remove_role, enable_role } from "./config";
+import { useAppConfig, AppConfig, RoleConfig, add_roles, remove_role, move_role, enable_role } from "./config";
 import { useSystemRoles, SystemRole, SystemRoles, Option } from "./roles";
 import { PlaybookExecution } from "./run";
 import { EditVariable } from "./edit";
@@ -44,37 +50,68 @@ const AddRoleDialog = ({
     filter: (role: SystemRole) => boolean,
 }) => {
     const Dialogs = useDialogs();
+    const [selectedRoles, setSelectedRoles] = useState<Set<string>>(() => new Set());
 
-    const body = (
-        <Table>
-            <Tbody>
-                {
-                    Object.values(roles)
-                            .filter(r => r.arguments?.argument_specs?.main?.options)
-                            .filter(filter)
-                            .map(
-                                role => {
-                                    return (
-                                        <Tr
-                                            key={role.name}
-                                            isClickable
-                                            onRowClick={
-                                                async () => {
-                                                    await add_role(config, role.name);
-                                                    Dialogs.close();
+    function toggleRole(name: string) {
+        setSelectedRoles(sel => {
+            const newSel = new Set(sel);
+            if (newSel.has(name))
+                newSel.delete(name);
+            else
+                newSel.add(name);
+            return newSel;
+        });
+    }
+
+    const useableRoles = Object.values(roles).filter(r => r.arguments?.argument_specs?.main?.options);
+
+    const availableRoles = useableRoles.filter(filter);
+
+    let body;
+    if (availableRoles.length > 0) {
+        body = (
+            <Table>
+                <Tbody>
+                    {
+                        availableRoles.map(
+                            (role, index) => {
+                                return (
+                                    <Tr
+                                        key={role.name}
+                                        isClickable
+                                        onRowClick={() => toggleRole(role.name)}
+                                    >
+                                        <Td
+                                            select={
+                                                {
+                                                    isSelected: selectedRoles.has(role.name),
+                                                    rowIndex: index
                                                 }
                                             }
-                                        >
-                                            <Td>{role.name}</Td>
-                                            <Td>{role.meta?.galaxy_info?.description}</Td>
-                                        </Tr>
-                                    );
-                                }
-                            )
-                }
-            </Tbody>
-        </Table>
-    );
+                                        />
+                                        <Td>{role.name}</Td>
+                                        <Td>{role.meta?.galaxy_info?.description}</Td>
+                                    </Tr>
+                                );
+                            }
+                        )
+                    }
+                </Tbody>
+            </Table>
+        );
+    } else {
+        body = (
+            <EmptyState>
+                <EmptyStateBody>
+                    {
+                        useableRoles.length === 0
+                            ? _("No system roles available")
+                            : _("All system roles have already been added")
+                    }
+                </EmptyStateBody>
+            </EmptyState>
+        );
+    }
 
     return (
         <Modal
@@ -84,10 +121,24 @@ const AddRoleDialog = ({
             position="top"
             onClose={Dialogs.close}
         >
-            <ModalHeader title="Add System Role" />
+            <ModalHeader title="Add System Roles" />
             <ModalBody>
                 { body }
             </ModalBody>
+            <ModalFooter>
+                <Button
+                    variant="primary"
+                    isAriaDisabled={availableRoles.length === 0 || selectedRoles.size === 0}
+                    onClick={
+                        async () => {
+                            await add_roles(config, [...selectedRoles.values()]);
+                            Dialogs.close();
+                        }
+                    }
+                >
+                    {_("Add roles")}
+                </Button>
+            </ModalFooter>
         </Modal>
     );
 };
@@ -217,87 +268,92 @@ const RoleRow = ({
     role,
     isSelected,
     onSelect,
+    Dialogs,
 } : {
     config: AppConfig,
     role: RoleConfig,
     isSelected: boolean,
     onSelect: () => void,
-}) => {
-    const Dialogs = useDialogs();
+    Dialogs: Dialogs,
+}): DragTableRow => {
     const short_name = short_role_name(role.name);
 
-    return (
-        <Tr
-            isSelectable
-            isClickable
-            isRowSelected={isSelected}
-            data-role={role.name}
-            aria-label={isSelected ? `Selected system role, ${short_name}` : short_name}
-        >
-            <Td modifier="fitContent">
-                <Switch
-                    isChecked={!!role.enabled}
-                    onChange={
-                        (_event, val) => {
-                            enable_role(config, role.name, val);
-                        }
-                    }
-                    aria-label={short_name}
-                />
-            </Td>
-            <Td
-                onClick={onSelect}
-            >
-                <b>{short_name}</b>
-            </Td>
-            <Td modifier="fitContent" hasAction>
-                <KebabMenu
-                    ariaLabel={_("Role actions")}
-                >
-                    <DropdownItem
-                        data-read-more
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        to={`https://galaxy.ansible.com/ui/standalone/roles/linux-system-roles/${short_name}/documentation/`}
-                        icon={<RhUiExternalLinkIcon />}
-                    >
-                        {_("Read more")}
-                    </DropdownItem>
-                    <Divider />
-                    <DropdownItem
-                        data-remove
-                        onClick={
-                            () => {
-                                Dialogs.show(<RemoveRoleDialog config={config} name={role.name} />);
+    return {
+        key: role.name,
+        props: {
+            isSelectable: true,
+            isClickable: true,
+            isRowSelected: isSelected,
+            ouiaId: role.name,
+            "aria-label": isSelected ? `Selected system role, ${short_name}` : short_name,
+        },
+        columns: (
+            <>
+                <Td modifier="fitContent">
+                    <Switch
+                        isChecked={!!role.enabled}
+                        onChange={
+                            (_event, val) => {
+                                enable_role(config, role.name, val);
                             }
                         }
-                        icon={<RhUiTrashIcon />}
-                        isDanger
+                        aria-label={short_name}
+                    />
+                </Td>
+                <Td
+                    onClick={onSelect}
+                >
+                    <b>{short_name}</b>
+                </Td>
+                <Td modifier="fitContent" hasAction>
+                    <KebabMenu
+                        ariaLabel={_("Role actions")}
                     >
-                        {_("Remove")}
-                    </DropdownItem>
-                </KebabMenu>
-            </Td>
-        </Tr>
-    );
+                        <DropdownItem
+                            data-read-more
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            to={`https://galaxy.ansible.com/ui/standalone/roles/linux-system-roles/${short_name}/documentation/`}
+                            icon={<RhUiExternalLinkIcon />}
+                        >
+                            {_("Read more")}
+                        </DropdownItem>
+                        <Divider />
+                        <DropdownItem
+                            data-remove
+                            onClick={
+                                () => {
+                                    Dialogs.show(<RemoveRoleDialog config={config} name={role.name} />);
+                                }
+                            }
+                            icon={<RhUiTrashIcon />}
+                            isDanger
+                        >
+                            {_("Remove")}
+                        </DropdownItem>
+                    </KebabMenu>
+                </Td>
+            </>
+        ),
+    };
 };
 
 const ConfiguredRoles = ({
     config,
-    roles,
+    system_roles,
 } : {
     config: AppConfig
-    roles: SystemRoles,
+    system_roles: SystemRoles,
 }) => {
     const Dialogs = useDialogs();
-    const [selectedRole, setSelectedRole] = useState<string>("");
+    const [selectedRole, setSelectedRole] = useState<string>(config.config.roles[0]?.name);
 
     function add_role() {
         const config_roles = config.config.roles.map(r => r.name);
         Dialogs.show(
             <AddRoleDialog
                 config={config}
-                roles={roles}
+                roles={system_roles}
                 filter={role => !config_roles.includes(role.name)}
             />);
     }
@@ -305,48 +361,48 @@ const ConfiguredRoles = ({
     const actions = (
         <Button
             id="add-role"
+            icon={<RhUiAddCircleIcon />}
             onClick={add_role}
         >
-            {_("Add System Role")}
+            {_("Add System Roles")}
         </Button>
     );
 
+    const roles = config.config.roles;
     let body;
-    if (config.config.roles.length > 0) {
-        const selectedRoleConfig = config.config.roles.find(r => r.name === selectedRole) || config.config.roles[0];
+
+    if (roles.length > 0) {
+        const selectedRoleConfig = roles.find(r => r?.name === selectedRole) || roles[0];
 
         body = (
             <TwoResizableColumns>
-                <Table>
-                    <Tbody>
-                        {
-                            config.config.roles.map(
-                                role => {
-                                    if (roles[role.name]) {
-                                        return (
-                                            <RoleRow
-                                                config={config}
-                                                key={role.name}
-                                                role={role}
-                                                isSelected={role === selectedRoleConfig}
-                                                onSelect={() => setSelectedRole(role.name)}
-                                            />
-                                        );
-                                    } else {
-                                        return null;
-                                    }
-                                }
-                            )
-                        }
-                    </Tbody>
-                </Table>
+                <DragTable
+                    onDrop={(from, to) => move_role(config, from, to)}
+                    rows={
+                        config.config.roles.map(
+                            role => {
+                                if (!system_roles[role.name])
+                                    return null;
+                                return (
+                                    RoleRow({
+                                        Dialogs,
+                                        config,
+                                        role,
+                                        isSelected: role === selectedRoleConfig,
+                                        onSelect: () => setSelectedRole(role.name)
+                                    })
+                                );
+                            }
+                        )
+                    }
+                />
                 {
-                    selectedRoleConfig && roles[selectedRoleConfig.name]
+                    selectedRoleConfig && system_roles[selectedRoleConfig.name]
                         ? (
                             <RolePanel
                                 config={config}
                                 role={selectedRoleConfig}
-                                system_role={roles[selectedRoleConfig.name]}
+                                system_role={system_roles[selectedRoleConfig.name]}
                             />
                         )
                         : null
@@ -416,7 +472,7 @@ const MainSection = ({
 
     return (
         <>
-            <ConfiguredRoles config={config} roles={roles} />
+            <ConfiguredRoles config={config} system_roles={roles} />
             <PlaybookExecution config={config} system_roles={roles} />
         </>
     );
