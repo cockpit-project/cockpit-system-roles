@@ -23,7 +23,7 @@ import { toaster } from "./toaster";
 import { AppConfig } from "./config";
 import { run_debouncers_now, ExpandableTr, short_role_name, WithExcuse } from "./utils";
 import { SystemRoles } from "./roles";
-import { validate_all } from "./edit";
+import { validate_all, Validation } from "./edit";
 
 import prepare_playbook_run_py from "./prepare-playbook-run.py";
 import { Content, ContentVariants } from '@patternfly/react-core/dist/esm/components/Content';
@@ -574,14 +574,23 @@ const PlaybookOutput = ({
 export const PlaybookExecution = ({
     config,
     system_roles,
+    validation,
 } : {
     config: AppConfig,
     system_roles: SystemRoles,
+    validation: Validation,
 }) => {
     const { data, dataError, stderr, stderrError } = usePlaybookRunData();
     const process = usePlaybookProcess();
 
-    const actions = <PlaybookRunner process={process} config={config} system_roles={system_roles} />;
+    const actions = (
+        <PlaybookRunner
+            process={process}
+            config={config}
+            system_roles={system_roles}
+            validation={validation}
+        />
+    );
 
     return (
         <Card id="playbook-execution">
@@ -603,15 +612,17 @@ export const PlaybookRunner = ({
     process,
     config,
     system_roles,
+    validation,
 } : {
     process: LongRunningProcess,
     config: AppConfig,
     system_roles: SystemRoles,
+    validation: Validation,
 }) => {
     async function run({ dry } : { dry: boolean }) {
         try {
             await run_debouncers_now();
-            if (!validate_all(config, system_roles))
+            if (validate_all(config, system_roles).invalid)
                 return;
             await python.spawn(prepare_playbook_run_py, [], { superuser: "require" }).input(JSON.stringify(config.config.roles));
             if (process.state === ProcessState.FAILED)
@@ -630,10 +641,8 @@ export const PlaybookRunner = ({
         }
     }
 
-    const valid = validate_all(config, system_roles);
-
     let run_excuse;
-    if (!valid)
+    if (validation.invalid)
         run_excuse = _("Some system role parameters have invalid values.");
     else if (config.config.roles.length === 0)
         run_excuse = _("Add at least one system role to run the playbook");
