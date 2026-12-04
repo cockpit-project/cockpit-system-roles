@@ -22,6 +22,11 @@ import { useObject } from 'hooks';
 
 const _ = cockpit.gettext;
 
+// For now we only support roles from a single unconfigurable
+// collection.
+//
+export const global_collection_name: string = "fedora.linux_system_roles";
+
 export function shortenstart(prefix: string, val: string): string {
     if (val.startsWith(prefix))
         return val.substring(prefix.length);
@@ -30,7 +35,7 @@ export function shortenstart(prefix: string, val: string): string {
 }
 
 export function short_role_name(long_name: string) {
-    return shortenstart("linux-system-roles.", long_name);
+    return shortenstart(global_collection_name + ".", long_name);
 }
 
 export function JSON_parse_carefully(input: string, def?: unknown): unknown {

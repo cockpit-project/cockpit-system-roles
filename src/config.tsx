@@ -18,19 +18,19 @@ const _ = cockpit.gettext;
    specifies the variables for it.  A simple example might look like
    this:
 
-       - name: linux-system-roles.nbde_server
+       - name: fedora.linux-system-roles.nbde_server
          hosts: all
          vars:
            nbde_server_port: 88
            nbde_server_manage_selinux: true
            nbde_server_firewall_zone: virt
          roles:
-           - linux-system-roles.nbde_server
-       - name: linux-system-roles.firewall
+           - fedora.linux-system-roles.nbde_server
+       - name: fedora.linux-system-roles.firewall
          hosts: all
          vars: {}
          roles:
-           - linux-system-roles.firewall
+           - fedora.linux-system-roles.firewall
 
    This playbook will run the "nbde_server" system role with
    "nbde_server_port" set to 88, for example.  The "firewall" role is

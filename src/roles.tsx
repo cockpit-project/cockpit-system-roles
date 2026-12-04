@@ -13,16 +13,17 @@ import {
     get, get_optional
 } from 'import-json';
 
+import { global_collection_name } from "./utils";
+
 import discover_system_roles_py from "./discover-system-roles.py";
 
-/* SYSTEM ROLES
+/* ROLES
 
-   We present the user with a lot of data about the system roles that
-   they are putting into their playbook.  This data is read from two
-   files.
+   We present the user with a lot of data about the roles that they
+   are putting into their playbook.  This data is read from two files:
 
-       /usr/share/ansible/roles/<role>/meta/main.yml
-       /usr/share/ansible/roles/<role>/meta/argument_specs.yml
+       .../meta/main.yml
+       .../meta/argument_specs.yml
 
    The format of these files is specified by Ansible and we encode it
    as TypeScript interfaces below.  But only the pieces we care about,
@@ -136,7 +137,7 @@ interface DiscoverResult {
 }
 
 async function discover_system_roles(): Promise<DiscoverResult> {
-    return JSON.parse(await python.spawn(discover_system_roles_py, [], { superuser: "try" }));
+    return JSON.parse(await python.spawn(discover_system_roles_py, [global_collection_name], { superuser: "try" }));
 }
 
 export type SystemRoles = Record<string, SystemRole>;
