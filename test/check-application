@@ -27,7 +27,7 @@ yaml.add_constructor('!unsafe', unsafe_string_constructor)
 class TestSystemRoles(testlib.MachineCase):
 
     def role_row(self, role: str) -> str:
-        return f"#configured-roles tbody tr[data-role=\"{role}\"]"
+        return f"#configured-roles tbody tr[data-ouia-component-id=\"{role}\"]"
 
     def role_var_row(self, var: str) -> str:
         return f"#role-edit [data-var=\"{var}\"]"
@@ -84,10 +84,12 @@ class TestSystemRoles(testlib.MachineCase):
         # Switch between roles
 
         b.wait_text("#role-edit h2", "nbde_client")
-        b.click(self.role_row("linux-system-roles.nbde_server") + " td:nth-child(2)")
+        b.click(self.role_row("linux-system-roles.nbde_server") + " td:nth-child(3)")
         b.wait_text("#role-edit h2", "nbde_server")
-        b.click(self.role_row("linux-system-roles.test") + " td:nth-child(2)")
+        b.click(self.role_row("linux-system-roles.test") + " td:nth-child(3)")
         b.wait_text("#role-edit h2", "test")
+
+        testlib.sit()
 
         # Remove "nbde_client"
 

@@ -84,13 +84,15 @@ export interface Config {
 export class AppConfig {
     #file: cockpit.FileHandle<unknown>;
     #tag: string;
+    #forceUpdate: () => void;
     #replace_promise: Promise<void> | null = null;
 
     config: Config;
 
-    constructor(file: cockpit.FileHandle<unknown>, data: unknown, tag: string) {
+    constructor(file: cockpit.FileHandle<unknown>, data: unknown, tag: string, forceUpdate: () => void) {
         this.#file = file;
         this.#tag = tag;
+        this.#forceUpdate = forceUpdate;
         this.config = data as Config;
     }
 
@@ -115,7 +117,10 @@ export class AppConfig {
                     await this.#replace_promise;
                 }
                 this.#replace_promise = (async () => {
-                    await this.#file.replace(func(this.config), this.#tag);
+                    const new_config = func(this.config);
+                    this.config = new_config; // Optimistic
+                    this.#forceUpdate();
+                    await this.#file.replace(new_config, this.#tag);
                     this.#replace_promise = null;
                 })();
                 await this.#replace_promise;
@@ -164,7 +169,7 @@ export const useAppConfig = () => {
                                 forceUpdate();
                                 return config;
                             } else {
-                                return new AppConfig(file, data, tag);
+                                return new AppConfig(file, data, tag, forceUpdate);
                             }
                         });
                     }
@@ -236,6 +241,31 @@ export async function remove_role(config: AppConfig, name: string) {
         );
     } catch (ex) {
         toaster.add_error(_("Failed to remove role"), ex);
+    }
+}
+
+export async function move_role(config: AppConfig, from: number, to: number) {
+    try {
+        await config.modify(
+            conf => {
+                if (from >= conf.roles.length || to >= conf.roles.length) {
+                    // This should never happen, but if it does, we
+                    // would destroy the config completely, so let's
+                    // have this extra safety check here.
+                    return conf;
+                }
+                const new_roles = [...conf.roles];
+                const from_role = new_roles[from];
+                new_roles.splice(from, 1);
+                new_roles.splice(to, 0, from_role);
+                return {
+                    ...conf,
+                    roles: new_roles,
+                };
+            }
+        );
+    } catch (ex) {
+        toaster.add_error(_("Failed to move role"), ex);
     }
 }
 
