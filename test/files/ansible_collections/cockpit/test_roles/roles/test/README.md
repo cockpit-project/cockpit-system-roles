@@ -1,4 +1,4 @@
-# linux-system-roles.test
+# cockpit.test_roles.test
 
 A dummy system role for the cockpit-system-roles test suite. It
 configures nothing; it only records the values of its parameters so

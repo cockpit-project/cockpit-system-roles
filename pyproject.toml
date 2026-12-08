@@ -16,6 +16,8 @@ module = [
 
     # run without gobject-introspection
     "gi.*",
+
+    "ansible",
 ]
 
 [tool.ruff]

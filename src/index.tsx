@@ -10,13 +10,17 @@ import cockpit from "cockpit";
 
 import "cockpit-dark-theme";
 
+import { init_global_collection_name } from './utils.js';
 import { Application } from './app.jsx';
 
 import "patternfly/patternfly-6-cockpit.scss";
 import './app.scss';
 
 document.addEventListener("DOMContentLoaded", () => {
-    cockpit.transport.wait(() => {
-        createRoot(document.getElementById("app")!).render(<Application />);
-    });
+    cockpit.transport.wait(
+        async () => {
+            await init_global_collection_name();
+            createRoot(document.getElementById("app")!).render(<Application />);
+        }
+    );
 });

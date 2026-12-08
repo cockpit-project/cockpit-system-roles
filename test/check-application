@@ -26,17 +26,24 @@ yaml.add_constructor('!unsafe', unsafe_string_constructor)
 @testlib.nondestructive
 class TestSystemRoles(testlib.MachineCase):
 
+    collection: str = ""
+
+    def configure_collection(self, collection):
+        self.collection = collection
+        self.machine.write("/etc/cockpit/system-roles.override.json",
+                           json.dumps({ "config": { "collection": collection } }))
+
     def role_row(self, role: str) -> str:
-        return f"#configured-roles tbody tr[data-role=\"{role}\"]"
+        return f"#configured-roles tbody tr[data-role=\"{self.collection}.{role}\"]"
 
     def role_var_row(self, var: str) -> str:
         return f"#role-edit [data-var=\"{var}\"]"
 
     def play_row(self, play: str) -> str:
-        return f"#playbook-execution tbody tr[data-play=\"{play}\"]"
+        return f"#playbook-execution tbody tr[data-play=\"{self.collection}.{play}\"]"
 
     def play_tasks(self, play: str) -> str:
-        return f"#playbook-execution tbody tr[data-play=\"{play}\"] + tr"
+        return f"#playbook-execution tbody tr[data-play=\"{self.collection}.{play}\"] + tr"
 
     def expand_play_row(self, name: str) -> None:
         b = self.browser
@@ -50,8 +57,11 @@ class TestSystemRoles(testlib.MachineCase):
         b = self.browser
         m = self.machine
 
-        m.upload([ "files/linux-system-roles.test" ], "/usr/share/ansible/roles")
+        m.upload([ "files/ansible_collections" ], "/usr/share/ansible/collections/")
 
+        # Start out with an empty collection and as non-admin
+
+        self.configure_collection("cockpit.no_roles")
         self.login_and_go("/system-roles", superuser=False)
 
         b.wait_in_text("body", "Administrative access needed.")
@@ -59,48 +69,67 @@ class TestSystemRoles(testlib.MachineCase):
         b.become_superuser()
         b.wait_visible("#configured-roles")
 
+        b.click("#add-role")
+        b.wait_in_text("#add-role-modal", "No system roles available")
+        b.click("#add-role-modal button:contains('Cancel')")
+        b.wait_not_present("#add-role-modal")
+
+        # Switch to the regular test collection
+
+        self.configure_collection("cockpit.test_roles")
+        b.relogin("/system-roles")
+        b.wait_visible("#configured-roles")
+
         # No roles, no runs
 
         b.wait_visible("#playbook-run[aria-disabled]")
         b.wait_visible("#playbook-check[aria-disabled]")
 
-        # Add the "nbde_server" and "nbde_client" roles
+        # Add the "server" and "client" roles
 
         b.click("#add-role")
-        b.click("#add-role-modal tr:contains('linux-system-roles.nbde_client')")
-        b.click("#add-role-modal tr:contains('linux-system-roles.nbde_server')")
-        b.click("#add-role-modal tr:contains('linux-system-roles.firewall')") # this as well?
-        b.click("#add-role-modal tr:contains('linux-system-roles.firewall')") # no, changed my mind
+        b.click(f"#add-role-modal tr:contains('{self.collection}.server')")
+        b.click(f"#add-role-modal tr:contains('{self.collection}.client')")
+        b.click(f"#add-role-modal tr:contains('{self.collection}.test')") # this as well?
+        b.click(f"#add-role-modal tr:contains('{self.collection}.test')") # no, not yet
         b.click("#add-role-modal button:contains(Add roles)")
         b.wait_not_present("#add-role-modal")
 
-        # Add the "test" role, nbde_server should not be offered
+        # Add the "test" role, server should not be offered
 
         b.click("#add-role")
-        b.wait_visible("#add-role-modal tr:contains('linux-system-roles.test')")
-        b.wait_not_present("#add-role-modal tr:contains('linux-system-roles.nbde_server')")
-        b.click("#add-role-modal tr:contains('linux-system-roles.test')")
+        b.wait_visible(f"#add-role-modal tr:contains('{self.collection}.test')")
+        b.wait_not_present(f"#add-role-modal tr:contains('{self.collection}.server')")
+        b.click(f"#add-role-modal tr:contains('{self.collection}.test')")
         b.click("#add-role-modal button:contains(Add roles)")
+        b.wait_not_present("#add-role-modal")
+
+        # Open "Add Roles" dialog again, there should be nothing left
+        # to offer.
+
+        b.click("#add-role")
+        b.wait_in_text("#add-role-modal", "All system roles have already been added")
+        b.click("#add-role-modal button:contains('Cancel')")
         b.wait_not_present("#add-role-modal")
 
         # Switch between roles
 
-        b.wait_text("#role-edit h2", "nbde_client")
-        b.click(self.role_row("linux-system-roles.nbde_server") + " td:nth-child(2)")
-        b.wait_text("#role-edit h2", "nbde_server")
-        b.click(self.role_row("linux-system-roles.test") + " td:nth-child(2)")
+        b.wait_text("#role-edit h2", "client")
+        b.click(self.role_row("server") + " td:nth-child(2)")
+        b.wait_text("#role-edit h2", "server")
+        b.click(self.role_row("test") + " td:nth-child(2)")
         b.wait_text("#role-edit h2", "test")
 
-        # Remove "nbde_client"
+        # Remove "client"
 
-        b.select_PF(self.role_row("linux-system-roles.nbde_client") + " button.pf-v6-c-menu-toggle", "Remove")
-        b.wait_in_text("#remove-role-modal", "Permanently remove system role nbde_client?")
+        b.select_PF(self.role_row("client") + " button.pf-v6-c-menu-toggle", "Remove")
+        b.wait_in_text("#remove-role-modal", "Permanently remove system role client?")
         b.click("#remove-role-modal button:contains('Remove role')")
-        b.wait_not_present(self.role_row("linux-system-roles.nbde_client"))
+        b.wait_not_present(self.role_row("client"))
 
-        # Disable "nbde_server"
+        # Disable "server"
 
-        b.set_checked(self.role_row("linux-system-roles.nbde_server") + " input[type=checkbox]", False)
+        b.set_checked(self.role_row("server") + " input[type=checkbox]", False)
 
         # "test" role should still be selected, pixels
 
@@ -125,26 +154,26 @@ class TestSystemRoles(testlib.MachineCase):
 
         b.click("#playbook-check")
         b.wait_in_text("#playbook-execution", "Changes need to be made")
-        self.expand_play_row("linux-system-roles.test")
-        b.wait_in_text(self.play_tasks("linux-system-roles.test"),
-                       "linux-system-roles.test : Record the parameters this role was invoked withchanged")
-        b.wait_not_present(self.play_row("linux-system-roles.nbde_server"))
+        self.expand_play_row("test")
+        b.wait_in_text(self.play_tasks("test"),
+                       f"{self.collection}.test : Record the parameters this role was invoked withchanged")
+        b.wait_not_present(self.play_row("server"))
 
         # Enable and then remove "nbde_server"
 
-        b.set_checked(self.role_row("linux-system-roles.nbde_server") + " input[type=checkbox]", True)
-        b.select_PF(self.role_row("linux-system-roles.nbde_server") + " button.pf-v6-c-menu-toggle", "Remove")
-        b.wait_in_text("#remove-role-modal", "Permanently remove system role nbde_server?")
+        b.set_checked(self.role_row("server") + " input[type=checkbox]", True)
+        b.select_PF(self.role_row("server") + " button.pf-v6-c-menu-toggle", "Remove")
+        b.wait_in_text("#remove-role-modal", "Permanently remove system role server?")
         b.click("#remove-role-modal button:contains('Remove role')")
-        b.wait_not_present(self.role_row("linux-system-roles.nbde_server"))
+        b.wait_not_present(self.role_row("server"))
 
         # Run real
 
         b.click("#playbook-run")
         b.wait_in_text("#playbook-execution", "Changes have been made")
-        self.expand_play_row("linux-system-roles.test")
-        b.wait_in_text(self.play_tasks("linux-system-roles.test"),
-                       "linux-system-roles.test : Record the parameters this role was invoked withchanged")
+        self.expand_play_row("test")
+        b.wait_in_text(self.play_tasks("test"),
+                       f"{self.collection}.test : Record the parameters this role was invoked withchanged")
         b.assert_pixels("#playbook-execution", "run-with-changes", skip_layouts=["mobile"])
 
         # Check file content
@@ -188,10 +217,10 @@ class TestSystemRoles(testlib.MachineCase):
         def test_valid_int(val):
             b.set_input_text(self.role_var_row("test_int") + " input", "twelve")
             b.wait_in_text(self.role_var_row("test_int") + " .pf-v6-c-helper-text", "Must be an integer")
-            b.wait_in_text(self.role_row("linux-system-roles.test"), "Invalid parameter values")
+            b.wait_in_text(self.role_row("test"), "Invalid parameter values")
             b.set_input_text(self.role_var_row("test_int") + " input", val)
             b.wait_not_present(self.role_var_row("test_int") + " .pf-v6-c-helper-text")
-            b.wait_not_in_text(self.role_row("linux-system-roles.test"), "Invalid parameter values")
+            b.wait_not_in_text(self.role_row("test"), "Invalid parameter values")
 
         def test_invalid_int(val):
             b.set_input_text(self.role_var_row("test_int") + " input", val)
@@ -257,7 +286,7 @@ class TestSystemRoles(testlib.MachineCase):
 
         playbook = yaml.load(m.execute("cat /run/cockpit/system-roles/playbook.yml"), yaml.Loader)
 
-        self.assertEqual(playbook[0]["name"], "linux-system-roles.test")
+        self.assertEqual(playbook[0]["name"], self.collection + ".test")
         self.assertEqual(playbook[0]["vars"]["test_bool"], True)
         self.assertEqual(playbook[0]["vars"]["test_none"], UnsafeString("world"))
         self.assertEqual(playbook[0]["vars"]["test_raw"], [ { "foo": "bar" } ])
@@ -288,10 +317,10 @@ class TestSystemRoles(testlib.MachineCase):
 
         b.click("#playbook-run")
         b.wait_in_text("#playbook-execution", "Failed")
-        self.expand_play_row("linux-system-roles.test")
-        b.wait_in_text(self.play_tasks("linux-system-roles.test"),
-                       "linux-system-roles.test : Fail on purposefailed")
-        b.wait_in_text(self.play_tasks("linux-system-roles.test"),
+        self.expand_play_row("test")
+        b.wait_in_text(self.play_tasks("test"),
+                       f"{self.collection}.test : Fail on purposefailed")
+        b.wait_in_text(self.play_tasks("test"),
                        "- The test role was asked to fail via test_fail")
         b.assert_pixels("#playbook-execution", "run-failed", skip_layouts=["mobile"])
 
@@ -307,13 +336,13 @@ class TestSystemRoles(testlib.MachineCase):
 
         b.set_checked(self.role_var_row("test_hang") + " input", True)
         b.click("#playbook-run")
-        b.wait_in_text(self.play_row("linux-system-roles.test"), "Wait indefinitely")
+        b.wait_in_text(self.play_row("test"), "Wait indefinitely")
         b.click("#playbook-stop")
 
         b.wait_in_text("#playbook-execution", "Aborted")
-        self.expand_play_row("linux-system-roles.test")
-        b.wait_in_text(self.play_tasks("linux-system-roles.test"),
-                       "linux-system-roles.test : Wait indefinitelyaborted")
+        self.expand_play_row("test")
+        b.wait_in_text(self.play_tasks("test"),
+                       f"{self.collection}.test : Wait indefinitelyaborted")
         b.assert_pixels("#playbook-execution", "run-aborted", skip_layouts=["mobile"])
 
         # Break /usr/bin/ansible-playbook and test that exit code and
