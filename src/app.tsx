@@ -242,8 +242,11 @@ const RolePanel = ({
     config: AppConfig,
     validation: RoleValidation | undefined,
     role: RoleConfig,
-    system_role: SystemRole,
+    system_role: SystemRole | undefined,
 }) => {
+    if (!system_role)
+        return <EmptyState titleText={_("Role not found")} />;
+
     return (
         <div id="role-edit">
             <Title headingLevel="h2">
@@ -272,6 +275,17 @@ const RolePanel = ({
         </div>
     );
 };
+
+function role_doc_link(role: RoleConfig): string {
+    const parts = role.name.split(".");
+    if (parts.length > 1) {
+        const collection = parts.slice(0, parts.length - 1).join("/");
+        const name = parts[parts.length - 1];
+        return `https://galaxy.ansible.com/ui/repo/published/${collection}/content/role/${name}/`;
+    } else {
+        return `https://galaxy.ansible.com/ui/search/?keywords=${role.name}`;
+    }
+}
 
 const RoleRow = ({
     config,
@@ -336,7 +350,7 @@ const RoleRow = ({
                         data-read-more
                         target="_blank"
                         rel="noopener noreferrer"
-                        to={`https://galaxy.ansible.com/ui/standalone/roles/linux-system-roles/${short_name}/documentation/`}
+                        to={role_doc_link(role)}
                         icon={<RhUiExternalLinkIcon />}
                     >
                         {_("Read more")}
@@ -402,38 +416,26 @@ const ConfiguredRoles = ({
                     <Tbody>
                         {
                             config.config.roles.map(
-                                role => {
-                                    if (roles[role.name]) {
-                                        return (
-                                            <RoleRow
-                                                config={config}
-                                                validation={validation}
-                                                key={role.name}
-                                                role={role}
-                                                isSelected={role === selectedRoleConfig}
-                                                onSelect={() => setSelectedRole(role.name)}
-                                            />
-                                        );
-                                    } else {
-                                        return null;
-                                    }
-                                }
+                                role => (
+                                    <RoleRow
+                                        config={config}
+                                        validation={validation}
+                                        key={role.name}
+                                        role={role}
+                                        isSelected={role === selectedRoleConfig}
+                                        onSelect={() => setSelectedRole(role.name)}
+                                    />
+                                )
                             )
                         }
                     </Tbody>
                 </Table>
-                {
-                    selectedRoleConfig && roles[selectedRoleConfig.name]
-                        ? (
-                            <RolePanel
-                                config={config}
-                                validation={validation.role_errors[selectedRoleConfig.name]}
-                                role={selectedRoleConfig}
-                                system_role={roles[selectedRoleConfig.name]}
-                            />
-                        )
-                        : null
-                }
+                <RolePanel
+                    config={config}
+                    validation={validation.role_errors[selectedRoleConfig.name]}
+                    role={selectedRoleConfig}
+                    system_role={roles[selectedRoleConfig.name]}
+                />
             </TwoResizableColumns>
         );
     } else {
@@ -442,7 +444,7 @@ const ConfiguredRoles = ({
                 titleText={_("No system roles added")}
             >
                 <EmptyStateBody>
-                    {_("Add system roles to and edit their parameters.  Run the playbook to apply them to your local machine.")}
+                    {_("Add system roles to edit their parameters.  Run the playbook to apply them to your local machine.")}
                 </EmptyStateBody>
             </EmptyState>
         );

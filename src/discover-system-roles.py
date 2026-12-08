@@ -8,6 +8,23 @@ import sys
 
 import yaml
 
+# The collections roots are determined the same way as Ansible itself
+# does it: environment variables, ansible.cfg, and the default
+# "~/.ansible/collections:/usr/share/ansible/collections".  The
+# "ansible.constants" module does this for us, but it is only
+# available when Ansible is installed as a Python package, so we fall
+# back to the plain defaults.
+
+def collections_roots():
+    try:
+        from ansible import constants
+        return constants.COLLECTIONS_PATHS
+    except ImportError:
+        return [
+            os.path.expanduser("~/.ansible/collections"),
+            "/usr/share/ansible/collections",
+        ]
+
 # This program discovers all Linux System Roles and outputs a JSON
 # blob.
 
@@ -33,9 +50,9 @@ def render_defaults(arguments):
                 if "default" in spec:
                     spec["default_yaml"] = dump_yaml(spec["default"])
 
-def import_system_role (path):
+def import_system_role (collection, path):
     res = {
-        "name": os.path.basename(path),
+        "name": collection + "." + os.path.basename(path),
     }
     meta = read_yaml(os.path.join(path, "meta", "main.yml"))
     if meta:
@@ -46,7 +63,24 @@ def import_system_role (path):
         res["arguments"] = arguments
     return res
 
-roles = [ import_system_role(path) for path in glob.glob("/usr/share/ansible/roles/linux-system-roles.*") ]
+def find_collection(collection):
+    # The first root that has the collection wins, just like with
+    # Ansible itself.
+
+    for root in collections_roots():
+        path = os.path.join(root, "ansible_collections", *collection.split("."))
+        if os.path.isdir(path):
+            return path
+    return None
+
+collection = sys.argv[1]
+collection_path = find_collection(collection)
+
+if collection_path:
+    pattern = os.path.join(collection_path, "roles", "*")
+    roles = [ import_system_role(collection, path) for path in glob.glob(pattern) ]
+else:
+    roles = []
 
 sys.stdout.write(json.dumps({ "roles": roles }))
 sys.stdout.write("\n")

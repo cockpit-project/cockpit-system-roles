@@ -19,8 +19,28 @@ import Markdown from "markdown-to-jsx";
 
 import { FileChooserInput, FileChooserProps } from 'cockpit/react/FileChooser';
 import { useObject } from 'hooks';
+import { get_manifest_config_matchlist } from 'utils';
+import { read_os_release } from 'os-release';
 
 const _ = cockpit.gettext;
+
+// For now we only support roles from a single configurable
+// collection.
+
+export let global_collection_name: string = "";
+
+export async function init_global_collection_name() {
+    const os_release = await read_os_release();
+    const val = get_manifest_config_matchlist(
+        "system-roles", "collection",
+        global_collection_name,
+        [os_release.PLATFORM_ID, os_release.ID],
+    );
+    if (typeof val === "string" && val.match(/^[A-Za-z0-9._-]+$/))
+        global_collection_name = val;
+    else
+        console.error("Value for 'collection' is invalid, ignoring");
+}
 
 export function shortenstart(prefix: string, val: string): string {
     if (val.startsWith(prefix))
@@ -30,7 +50,7 @@ export function shortenstart(prefix: string, val: string): string {
 }
 
 export function short_role_name(long_name: string) {
-    return shortenstart("linux-system-roles.", long_name);
+    return shortenstart(global_collection_name + ".", long_name);
 }
 
 export function JSON_parse_carefully(input: string, def?: unknown): unknown {

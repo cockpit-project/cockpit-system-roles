@@ -1,0 +1,9 @@
+galaxy_info:
+  author: Cockpit Project
+  description: Dummy server role for testing
+  license: LGPL-2.1-or-later
+  min_ansible_version: "2.14"
+  galaxy_tags:
+    - test
+
+dependencies: []
