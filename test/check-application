@@ -64,7 +64,7 @@ class TestSystemRoles(testlib.MachineCase):
         self.configure_collection("cockpit.no_roles")
         self.login_and_go("/system-roles", superuser=False)
 
-        b.wait_in_text("body", "Administrative access needed.")
+        b.wait_in_text("body", "Administrative access required")
         b.wait_not_present("#configured-roles")
         b.become_superuser()
         b.wait_visible("#configured-roles")

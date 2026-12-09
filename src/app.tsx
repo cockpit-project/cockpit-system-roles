@@ -8,13 +8,14 @@ import cockpit from 'cockpit';
 import React, { useState } from 'react';
 import { useDialogs, WithDialogs } from "dialogs";
 import { superuser } from "superuser";
+import { SuperuserButton } from "superuser-dialogs";
 
 import { Page, PageSection } from '@patternfly/react-core/dist/esm/components/Page';
 import { Card, CardHeader, CardTitle } from '@patternfly/react-core/dist/esm/components/Card';
 import { Table, Tbody, Tr, Td } from '@patternfly/react-table';
 import { Bullseye } from '@patternfly/react-core/dist/esm/layouts/Bullseye';
 import { Spinner } from '@patternfly/react-core/dist/esm/components/Spinner';
-import { EmptyState, EmptyStateBody } from '@patternfly/react-core/dist/esm/components/EmptyState';
+import { EmptyState, EmptyStateActions, EmptyStateBody, EmptyStateFooter } from '@patternfly/react-core/dist/esm/components/EmptyState';
 import { Button } from '@patternfly/react-core/dist/esm/components/Button';
 import { RhUiTrashIcon, RhUiExternalLinkIcon, RhUiAddCircleIcon } from '@patternfly/react-icons';
 import { Modal, ModalBody, ModalHeader, ModalFooter } from '@patternfly/react-core/dist/esm/components/Modal';
@@ -31,10 +32,9 @@ import { useSystemRoles, SystemRole, SystemRoles, Option } from "./roles";
 import { PlaybookExecution } from "./run";
 import { EditVariable, Validation, RoleValidation, validate_all } from "./edit";
 import { Split, SplitItem } from '@patternfly/react-core/dist/esm/layouts/Split';
+import { useEvent } from 'hooks';
 
 const _ = cockpit.gettext;
-
-superuser.reload_page_on_change();
 
 const AddRoleDialog = ({
     config,
@@ -460,23 +460,9 @@ const ConfiguredRoles = ({
     );
 };
 
-const MainSection = ({
-    config,
-    config_error,
-    roles,
-    roles_error,
-} : {
-    config: AppConfig | null,
-    roles: SystemRoles | null,
-    config_error: unknown,
-    roles_error: unknown,
-}) => {
-    if (superuser.allowed === false)
-        return (
-            <EmptyState>
-                {_("Administrative access needed.")}
-            </EmptyState>
-        );
+const MainSection = () => {
+    const { config, error: config_error } = useAppConfig();
+    const { roles, error: roles_error } = useSystemRoles();
 
     if (config_error)
         return (
@@ -509,23 +495,58 @@ const MainSection = ({
     );
 };
 
-export const Application = () => {
-    const { config, error: config_error } = useAppConfig();
-    const { roles, error: roles_error } = useSystemRoles();
+const WithSuperuser = ({
+    children
+} : {
+    children: React.ReactNode
+}) => {
+    useEvent(superuser, "changed");
 
+    if (superuser.allowed === null) {
+        return (
+            <Bullseye>
+                <Spinner />
+            </Bullseye>
+        );
+    }
+
+    if (superuser.allowed === false) {
+        return (
+            <EmptyState titleText={_("Administrative access required")}>
+                <EmptyStateFooter>
+                    <EmptyStateActions>
+                        <SuperuserButton />
+                    </EmptyStateActions>
+                </EmptyStateFooter>
+            </EmptyState>
+        );
+    }
+
+    return children;
+};
+
+export const Application = () => {
     return (
-        <WithDialogs>
+        <>
             <ToastArea />
             <Page className='pf-m-no-sidebar'>
                 <PageSection hasBodyWrapper={false} isFilled hasOverflowScroll>
-                    <MainSection
-                        config={config}
-                        config_error={config_error}
-                        roles={roles}
-                        roles_error={roles_error}
-                    />
+                    {/* One WithDialogs here so that
+                        WithSuperuser can open a dialog
+                      */}
+                    <WithDialogs>
+                        <WithSuperuser>
+                            {/* Another WithDialogs nested here so
+                                that dialogs close when switching to
+                                limited access
+                              */}
+                            <WithDialogs>
+                                <MainSection />
+                            </WithDialogs>
+                        </WithSuperuser>
+                    </WithDialogs>
                 </PageSection>
             </Page>
-        </WithDialogs>
+        </>
     );
 };
