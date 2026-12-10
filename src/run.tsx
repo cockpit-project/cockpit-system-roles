@@ -5,9 +5,9 @@
  */
 
 import cockpit from 'cockpit';
-import React, { useReducer, useState, useEffect } from 'react';
-import { useInit } from "hooks";
-import { LongRunningProcess, ProcessState } from "long-running-process";
+import React, { useState, useEffect } from 'react';
+import { useEvent, useInit } from "hooks";
+import { proxy as service_proxy } from "service";
 import * as python from "python";
 
 import { Table, Tbody, Tr, Td } from '@patternfly/react-table';
@@ -322,21 +322,9 @@ export const usePlaybookRunData = () => {
     return { data, dataError, stderr, stderrError };
 };
 
-function usePlaybookProcess() {
-    const [, forceUpdate] = useReducer(x => x + 1, 0);
-    return useInit(
-        () => {
-            return new LongRunningProcess(
-                "cockpit-system-roles-runner.service",
-                forceUpdate,
-            );
-        }
-    );
-}
-
 interface PlaybookContext {
     check_mode: boolean,
-    process_state: string,
+    process_running: boolean,
 }
 
 const TaskState = ({
@@ -348,7 +336,7 @@ const TaskState = ({
 }) => {
     switch (state) {
     case RunState.running:
-        if (context.process_state === ProcessState.RUNNING || context.process_state === ProcessState.INIT)
+        if (context.process_running)
             return <Spinner isInline aria-valuetext={_("Running")} />;
         else
             return <Label status={LabelStatus.info} isCompact>{_("aborted")}</Label>;
@@ -391,7 +379,7 @@ const PlayState = ({
 }) => {
     switch (state) {
     case RunState.running:
-        if (context.process_state === ProcessState.RUNNING || context.process_state === ProcessState.INIT)
+        if (context.process_running)
             return (
                 <Label
                     variant="outline"
@@ -454,7 +442,7 @@ const PlaybookRunStats = ({
     case RunState.running:
         // According to the event log, we haven't finished yet, but
         // that might be because the run was aborted in the middle.
-        if (context.process_state === ProcessState.RUNNING || context.process_state === ProcessState.INIT) {
+        if (context.process_running) {
             // Yes, still running.
             summary = <Label color={LabelColor.grey} icon={<Spinner isInline aria-valuetext="" />}>{_("Running")}</Label>;
         } else if (data.exit_code === null) {
@@ -534,17 +522,17 @@ const PlaybookRunStats = ({
 };
 
 const PlaybookOutput = ({
-    process,
+    service,
     data,
     stderr,
 } : {
-    process: LongRunningProcess,
+    service: ReturnType<typeof service_proxy>,
     data: PlaybookRunData
     stderr : string,
 }) => {
     const context = {
         check_mode: data.check_mode,
-        process_state: process.state,
+        process_running: service.state === "starting" || service.state === "running" || service.state === "stopping",
     };
 
     if (data.state === RunState.empty) {
@@ -571,6 +559,21 @@ const PlaybookOutput = ({
     );
 };
 
+type ServiceWatcher = ReturnType<typeof service_proxy>;
+
+let service_watcher: ServiceWatcher | null = null;
+
+function get_service_watcher(): ServiceWatcher {
+    // A service proxy has no .close() method, so we can't properly
+    // dispose of it when PlaybookExecution is unmounted, for
+    // example. But we can use a single instance for the lifetime of
+    // this application. It will keep working across superuser
+    // changes, for example.
+    if (!service_watcher)
+        service_watcher = service_proxy("cockpit-system-roles-runner.service");
+    return service_watcher;
+}
+
 export const PlaybookExecution = ({
     config,
     system_roles,
@@ -581,11 +584,15 @@ export const PlaybookExecution = ({
     validation: Validation,
 }) => {
     const { data, dataError, stderr, stderrError } = usePlaybookRunData();
-    const process = usePlaybookProcess();
+
+    const service = useInit(get_service_watcher);
+
+    // @ts-expect-error TS doesn't know that "service" is a EventSource
+    useEvent(service, "changed");
 
     const actions = (
         <PlaybookRunner
-            process={process}
+            service={service}
             config={config}
             system_roles={system_roles}
             validation={validation}
@@ -603,18 +610,18 @@ export const PlaybookExecution = ({
                         {cockpit.format(_("Can't load playbook run data: $0"), String(dataError || stderrError))}
                     </CardBody>
             }
-            { data !== null && stderr !== null && <PlaybookOutput process={process} data={data} stderr={stderr} /> }
+            { data !== null && stderr !== null && <PlaybookOutput service={service} data={data} stderr={stderr} /> }
         </Card>
     );
 };
 
 export const PlaybookRunner = ({
-    process,
+    service,
     config,
     system_roles,
     validation,
 } : {
-    process: LongRunningProcess,
+    service: ReturnType<typeof service_proxy>,
     config: AppConfig,
     system_roles: SystemRoles,
     validation: Validation,
@@ -625,9 +632,20 @@ export const PlaybookRunner = ({
             if (validate_all(config, system_roles).invalid)
                 return;
             await python.spawn(prepare_playbook_run_py, [], { superuser: "require" }).input(JSON.stringify(config.config.roles));
-            if (process.state === ProcessState.FAILED)
-                process.reset();
-            await process.run(["/bin/sh", "/run/cockpit/system-roles/run.sh", ...(dry ? ["--check"] : [])], {}, ["--collect"]);
+            await cockpit.spawn(
+                [
+                    "systemd-run",
+                    "--unit", "cockpit-system-roles-runner.service",
+                    "--service-type=oneshot",
+                    "--no-block",
+                    "--collect",
+                    "--",
+                    "/bin/sh",
+                    "/run/cockpit/system-roles/run.sh",
+                    ...(dry ? ["--check"] : []),
+                ],
+                { superuser: "require", err: "message" }
+            );
         } catch (ex) {
             toaster.add_error(_("Failed to start the playbook"), ex);
         }
@@ -635,9 +653,9 @@ export const PlaybookRunner = ({
 
     async function terminate() {
         try {
-            await process.terminate();
+            await service.stop();
         } catch (ex) {
-            toaster.add_error(_("Failed to terminate the playbook"), ex);
+            toaster.add_error(_("Failed to stop the playbook"), ex);
         }
     }
 
@@ -649,8 +667,7 @@ export const PlaybookRunner = ({
     else if (config.config.roles.every(r => !r.enabled))
         run_excuse = _("Enable at least one system role to run the playbook");
 
-    const can_run = process.state === ProcessState.STOPPED || process.state === ProcessState.FAILED;
-    const can_stop = process.state === ProcessState.RUNNING;
+    const running = service.state === "starting" || service.state === "running" || service.state === "stopping";
 
     return (
         <>
@@ -662,7 +679,7 @@ export const PlaybookRunner = ({
                     id="playbook-run"
                     aria-label={_("Run the playbook")}
                     onClick={() => run({ dry: false })}
-                    isAriaDisabled={!!run_excuse || !can_run}
+                    isAriaDisabled={!!run_excuse || running}
                     variant="plain"
                     icon={<PlayIcon />}
                 />
@@ -675,7 +692,7 @@ export const PlaybookRunner = ({
                     id="playbook-check"
                     aria-label={_("Run the playbook in 'check' mode")}
                     onClick={() => run({ dry: true })}
-                    isAriaDisabled={!!run_excuse || !can_run}
+                    isAriaDisabled={!!run_excuse || running}
                     variant="plain"
                     icon={<StethoscopeIcon />}
                 />
@@ -684,7 +701,7 @@ export const PlaybookRunner = ({
                 id="playbook-stop"
                 aria-label={_("Stop playbook run")}
                 onClick={terminate}
-                isAriaDisabled={!can_stop}
+                isAriaDisabled={!running}
                 variant="plain"
                 icon={<StopIcon />}
             />
