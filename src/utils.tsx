@@ -5,11 +5,11 @@
  */
 
 import cockpit from 'cockpit';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 
 import { TextInput } from '@patternfly/react-core/dist/esm/components/TextInput';
 import { Tooltip, TooltipPosition } from "@patternfly/react-core/dist/esm/components/Tooltip/index.js";
-import { Tbody, Tr, TrProps, Td, ExpandableRowContent } from '@patternfly/react-table';
+import { Tbody, Tr, TrProps, Td, ExpandableRowContent, Table } from '@patternfly/react-table';
 import { Dropdown } from '@patternfly/react-core/dist/esm/components/Dropdown/index.js';
 import { MenuToggle } from '@patternfly/react-core/dist/esm/components/MenuToggle/index.js';
 import { EllipsisVIcon } from '@patternfly/react-icons';
@@ -366,5 +366,113 @@ export const WithExcuse = ({
         >
             {children}
         </Tooltip>
+    );
+};
+
+/* Table with draggable rows
+ */
+
+export interface DragTableRow {
+    key: string | number,
+    props: Omit<
+        TrProps,
+        "children" | "draggable" | "aria-pressed" | "onDragStart" | "onDragOver" | "onDragLeave" | "onDragEnd" | "onDrop"
+    >,
+    columns: React.ReactNode,
+}
+
+export const DragTable = ({
+    onDrop,
+    rows,
+} : {
+    onDrop: (from: number, to: number) => void,
+    rows: (DragTableRow | null)[],
+}) => {
+    const our_drag_type = "application/ct-drag-table-" + useId();
+    const [from, setFrom] = useState<number>(-1);
+    const [to, setTo] = useState<number>(-1);
+
+    const drag_over = useRef<EventTarget | null>(null);
+
+    return (
+        <Table className={from >= 0 ? "pf-m-drag-over" : ''}>
+            <Tbody>
+                {
+                    rows.map(
+                        (row, index) => {
+                            if (from >= 0 && to >= 0) {
+                                // Re-order rows for display during drag-and-drop so that "from" appears in
+                                // place of "to" and the rows in-between move to make space.
+                                if (index >= from && index < to)
+                                    row = rows[index + 1];
+                                if (index > to && index <= from)
+                                    row = rows[index - 1];
+                                if (index === to)
+                                    row = rows[from];
+                            }
+
+                            if (!row)
+                                return null;
+
+                            const isDragged = index === (to >= 0 ? to : from);
+
+                            function start(evt: React.DragEvent<HTMLTableRowElement>) {
+                                evt.dataTransfer.setData(our_drag_type, "");
+                                evt.dataTransfer.effectAllowed = "move";
+                                setFrom(index);
+                            }
+
+                            function enter_over(evt: React.DragEvent<HTMLTableRowElement>) {
+                                drag_over.current = evt.target;
+                                // We only accept drops from ourself.
+                                if (from >= 0 &&
+                                    evt.dataTransfer.items.length === 1 &&
+                                    evt.dataTransfer.items[0].type === our_drag_type
+                                ) {
+                                    evt.dataTransfer.dropEffect = "move";
+                                    evt.preventDefault(); // This makes us a drop target
+                                    setTo(index);
+                                }
+                            }
+
+                            function leave(evt: React.DragEvent<HTMLTableRowElement>) {
+                                if (evt.target === drag_over.current && index === to)
+                                    setTo(-1);
+                            }
+
+                            function end() {
+                                setFrom(-1);
+                                setTo(-1);
+                            }
+
+                            function drop() {
+                                if (from >= 0 && to >= 0 && from !== to)
+                                    onDrop(from, to);
+                                setFrom(-1);
+                                setTo(-1);
+                            }
+
+                            return (
+                                <Tr
+                                    {...row.props}
+                                    key={row.key}
+                                    className={(isDragged ? "pf-m-ghost-row " : "") + (row.props.className || "")}
+                                    aria-pressed={isDragged}
+                                    draggable
+                                    onDragStart={start}
+                                    onDragEnter={enter_over}
+                                    onDragOver={enter_over}
+                                    onDragLeave={leave}
+                                    onDragEnd={end}
+                                    onDrop={drop}
+                                >
+                                    <Td draggableRow={{ id: `drag-row-${index}` }} />
+                                    {row.columns}
+                                </Tr>
+                            );
+                        })
+                }
+            </Tbody>
+        </Table>
     );
 };

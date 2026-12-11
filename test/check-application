@@ -34,7 +34,7 @@ class TestSystemRoles(testlib.MachineCase):
                            json.dumps({ "config": { "collection": collection } }))
 
     def role_row(self, role: str) -> str:
-        return f"#configured-roles tbody tr[data-role=\"{self.collection}.{role}\"]"
+        return f"#configured-roles tbody tr[data-ouia-component-id=\"{self.collection}.{role}\"]"
 
     def role_var_row(self, var: str) -> str:
         return f"#role-edit [data-var=\"{var}\"]"
@@ -52,6 +52,44 @@ class TestSystemRoles(testlib.MachineCase):
         if not isExpanded:
             b.click(f"{sel} .pf-v6-c-table__toggle button")
             b.wait_visible(f"{sel} + tr.pf-m-expanded")
+
+    def import_drag_helpers(self):
+        # Test drag & drop
+        self.browser.eval_js('''
+var dataTransfer;
+
+function dragReset() {
+    // It is probably best to fully mock the DataTransfer object here,
+    // but we make do with just overriding the "effectAllowed" and
+    // "dropEffect" properties to be freely writable. The original
+    // properties never seem to allow writes during testing.
+
+    dataTransfer = new DataTransfer();
+    Object.defineProperty(dataTransfer, 'effectAllowed', {
+                              writable: true,
+                          });
+    Object.defineProperty(dataTransfer, 'dropEffect', {
+                              writable: true,
+                          });
+}
+
+function dragEvent(sel, dragType) {
+    const el = window.ph_find(sel);
+    const ev = new DragEvent(dragType, { bubbles: true, dataTransfer: dataTransfer });
+    el.dispatchEvent(ev);
+
+    return {
+        effectAllowed: dataTransfer.effectAllowed,
+        dropEffect: dataTransfer.dropEffect,
+    };
+}''')
+
+    def drag_reset(self) -> None:
+        self.browser.call_js_func('dragReset')
+
+    def drag_event(self, selector: str, dragType: str):
+        self.browser.wait_visible(selector)
+        return self.browser.call_js_func('dragEvent', selector, dragType)
 
     def testBasic(self) -> None:
         b = self.browser
@@ -115,10 +153,66 @@ class TestSystemRoles(testlib.MachineCase):
         # Switch between roles
 
         b.wait_text("#role-edit h2", "client")
-        b.click(self.role_row("server") + " td:nth-child(2)")
+        b.click(self.role_row("server") + " td:nth-child(3)")
         b.wait_text("#role-edit h2", "server")
-        b.click(self.role_row("test") + " td:nth-child(2)")
+        b.click(self.role_row("test") + " td:nth-child(3)")
         b.wait_text("#role-edit h2", "test")
+
+        # Move a role via "drag and drop"
+        #
+        # It seems to be difficult to get the browser to run its own
+        # drag and drop protocol.  Sending "pointerDown" etc input
+        # actions doesn't seem to do it (or I was doing it wrong). So
+        # we replay a typical "dragstart", "dragenter", etc event
+        # sequence that the browser would send.
+
+        def row_n(n):
+            return f"#configured-roles tbody tr:nth-child({n})"
+
+        def wait_order(*roles):
+            for i in range(0, len(roles)):
+                b.wait_attr(row_n(i + 1), "data-ouia-component-id", self.collection + "." + roles[i])
+
+        wait_order("client", "server", "test")
+
+        self.import_drag_helpers()
+        self.drag_reset()
+
+        # drag row 2 to row 1, but don't drop it.
+        dt = self.drag_event(row_n(2), "dragstart")
+        self.assertEqual(dt["effectAllowed"], "move")
+        self.drag_event(row_n(1), "dragenter")
+        self.drag_event(row_n(2), "dragleave")
+        dt = self.drag_event(row_n(1), "dragover")
+        self.assertEqual(dt["dropEffect"], "move")
+
+        wait_order("server", "client", "test")
+        self.assertIn("pf-m-ghost-row", b.attr(row_n(1), "class"))
+
+        # drag out of the table
+        self.drag_event(row_n(1), "dragleave")
+
+        wait_order("client", "server", "test")
+        self.assertIn("pf-m-ghost-row", b.attr(row_n(2), "class"))
+
+        # drag down to row 3
+        self.drag_event(row_n(2), "dragenter")
+        self.drag_event(row_n(1), "dragleave")
+        self.drag_event(row_n(2), "dragover")
+        self.drag_event(row_n(3), "dragenter")
+        self.drag_event(row_n(1), "dragleave")
+        dt = self.drag_event(row_n(3), "dragover")
+        self.assertEqual(dt["dropEffect"], "move")
+
+        wait_order("client", "test", "server")
+        self.assertIn("pf-m-ghost-row", b.attr(row_n(3), "class"))
+
+        # finally drop it
+        self.drag_event(row_n(3), "drop")
+        self.drag_event(row_n(3), "dragend")
+
+        self.assertNotIn("pf-m-ghost-row", b.attr(row_n(3), "class"))
+        wait_order("client", "test", "server")
 
         # Remove "client"
 
