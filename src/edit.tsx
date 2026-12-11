@@ -548,7 +548,14 @@ export const EditVariable = ({
     );
 };
 
-function validate_value(value: string, spec: Option) {
+function validate_variable(conf_v: VarConfig, spec: Option) {
+    // A required variable must have a value
+
+    if (spec.required) {
+        if (!conf_v || conf_v.disabled || conf_v.value === undefined)
+            return _("Parameter is required");
+    }
+
     // We only need to validate variables that are edited via the
     // EditDirect component.  The rest are guaranteed to be valid by
     // construction.
@@ -570,6 +577,11 @@ function validate_value(value: string, spec: Option) {
     //
     // So we are super conservative here and don't allow scientific
     // notation or octal prefixes or anything beyond third grade math.
+
+    if (!conf_v || conf_v.disabled || conf_v.value === undefined)
+        return;
+
+    const value = conf_v.value;
 
     if (spec.type === "int") {
         if (!value.trim().match(/^-?(0|[1-9][0-9]*)$/))
@@ -594,15 +606,11 @@ function validate_role(role: RoleConfig, system_role: SystemRole): RoleValidatio
     };
 
     for (const [name, spec] of Object.entries(system_role.arguments?.argument_specs?.main?.options || {})) {
-        const conf_v = role.vars[name];
-        const value = conf_v?.value;
-        if (value !== undefined && !conf_v?.disabled) {
-            const err = validate_value(value, spec);
-            if (err) {
-                if (role.enabled)
-                    result.invalid = true;
-                result.var_errors[name] = err;
-            }
+        const err = validate_variable(role.vars[name], spec);
+        if (err) {
+            if (role.enabled)
+                result.invalid = true;
+            result.var_errors[name] = err;
         }
     }
 

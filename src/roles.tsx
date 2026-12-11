@@ -9,7 +9,7 @@ import { useState, useEffect } from "react";
 import * as python from "python";
 import {
     validate,
-    import_json_object, import_record, import_array, import_string,
+    import_json_object, import_record, import_array, import_string, import_boolean,
     get, get_optional
 } from 'import-json';
 
@@ -57,6 +57,7 @@ export interface Option {
     default: JsonValue | undefined,
     default_yaml: string | undefined,
     choices: string[] | undefined,
+    required: boolean | undefined,
 }
 
 interface ArgumentSpecs {
@@ -102,6 +103,7 @@ function import_Option(val: JsonValue): Option {
         default: get_optional(obj, "default", v => v),
         default_yaml: get_optional(obj, "default_yaml", import_string),
         choices: get_optional(obj, "choices", v => import_array(v, import_string)),
+        required: get_optional(obj, "required", import_boolean),
     };
 }
 

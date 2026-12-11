@@ -144,6 +144,12 @@ class TestSystemRoles(testlib.MachineCase):
         b.assert_pixels("#configured-roles", "role-variables-expanded", skip_layouts=["mobile"])
         b.click(self.role_var_row("test_str") + " button:contains('Show less')")
 
+        # Parameter "test_required" is invalid until it has a value.  Check that.
+
+        b.wait_in_text(self.role_var_row("test_required") + " .pf-v6-c-helper-text .pf-m-error", "Parameter is required")
+        b.set_checked(self.role_var_row("test_required") + " input[type=checkbox]", True)
+        b.wait_not_present(self.role_var_row("test_required") + " .pf-v6-c-helper-text .pf-m-error")
+
         # Change "str"
 
         rvr = self.role_var_row("test_str")
