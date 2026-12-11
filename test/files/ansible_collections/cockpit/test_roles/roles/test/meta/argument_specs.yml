@@ -65,3 +65,7 @@ argument_specs:
         default: false
         description:
           - When true, the role stops and waits indefinitely.
+      test_required:
+        type: str
+        required: true
+        description: A required variable
