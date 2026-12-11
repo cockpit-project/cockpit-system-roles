@@ -67,8 +67,9 @@ const _ = cockpit.gettext;
  */
 
 export interface VarConfig {
-    value: string; // Always YAML, but maybe not valid
+    value?: string; // Always YAML, but maybe not valid
     do_jinja2?: boolean;
+    disabled?: boolean;
 }
 
 export interface RoleConfig {
