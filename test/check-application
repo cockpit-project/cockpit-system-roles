@@ -216,17 +216,17 @@ class TestSystemRoles(testlib.MachineCase):
 
         def test_valid_int(val):
             b.set_input_text(self.role_var_row("test_int") + " input", "twelve")
-            b.wait_in_text(self.role_var_row("test_int") + " .pf-v6-c-helper-text", "Must be an integer")
+            b.wait_in_text(self.role_var_row("test_int") + " .pf-v6-c-helper-text .pf-m-error", "Must be an integer")
             b.wait_in_text(self.role_row("test"), "Invalid parameter values")
             b.set_input_text(self.role_var_row("test_int") + " input", val)
-            b.wait_not_present(self.role_var_row("test_int") + " .pf-v6-c-helper-text")
+            b.wait_not_present(self.role_var_row("test_int") + " .pf-v6-c-helper-text .pf-m-error")
             b.wait_not_in_text(self.role_row("test"), "Invalid parameter values")
 
         def test_invalid_int(val):
             b.set_input_text(self.role_var_row("test_int") + " input", val)
-            b.wait_in_text(self.role_var_row("test_int") + " .pf-v6-c-helper-text", "Must be an integer")
+            b.wait_in_text(self.role_var_row("test_int") + " .pf-v6-c-helper-text .pf-m-error", "Must be an integer")
             b.set_input_text(self.role_var_row("test_int") + " input", "0")
-            b.wait_not_present(self.role_var_row("test_int") + " .pf-v6-c-helper-text")
+            b.wait_not_present(self.role_var_row("test_int") + " .pf-v6-c-helper-text .pf-m-error")
 
         test_valid_int("0")
         test_valid_int("-0")
@@ -240,15 +240,15 @@ class TestSystemRoles(testlib.MachineCase):
 
         def test_valid_float(val):
             b.set_input_text(self.role_var_row("test_float") + " input", "pi")
-            b.wait_in_text(self.role_var_row("test_float") + " .pf-v6-c-helper-text", "Must be a number")
+            b.wait_in_text(self.role_var_row("test_float") + " .pf-v6-c-helper-text .pf-m-error", "Must be a number")
             b.set_input_text(self.role_var_row("test_float") + " input", val)
-            b.wait_not_present(self.role_var_row("test_float") + " .pf-v6-c-helper-text")
+            b.wait_not_present(self.role_var_row("test_float") + " .pf-v6-c-helper-text .pf-m-error")
 
         def test_invalid_float(val):
             b.set_input_text(self.role_var_row("test_float") + " input", val)
-            b.wait_in_text(self.role_var_row("test_float") + " .pf-v6-c-helper-text", "Must be a number")
+            b.wait_in_text(self.role_var_row("test_float") + " .pf-v6-c-helper-text .pf-m-error", "Must be a number")
             b.set_input_text(self.role_var_row("test_float") + " input", "3.14")
-            b.wait_not_present(self.role_var_row("test_float") + " .pf-v6-c-helper-text")
+            b.wait_not_present(self.role_var_row("test_float") + " .pf-v6-c-helper-text .pf-m-error")
 
         test_valid_float("0")
         test_valid_float("-0")
