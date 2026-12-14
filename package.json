@@ -1,5 +1,5 @@
 {
-  "name": "system-roles",
+  "name": "cockpit-system-roles",
   "description": "Manage your local machine with Ansible and System Roles",
   "type": "module",
   "main": "index.js",
