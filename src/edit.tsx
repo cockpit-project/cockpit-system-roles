@@ -339,9 +339,10 @@ const EditChoices = ({
 
     return (
         <SimpleSelect<string>
+            toggleProps={{ className: "ct-full-width" }}
             isDisabled={disabled}
             selected={JSON_parse_type(value, choices[0])}
-            options={choices.map(c => ({ value: c, content: c }))}
+            options={choices.map(c => ({ value: c, content: c || _("<empty string>") }))}
             onSelect={
                 val => {
                     debouncer.trigger(0, () => update(JSON.stringify(val)));
