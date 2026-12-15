@@ -41,6 +41,7 @@ argument_specs:
           - green
           - red
           - yellow
+          - ""
         default: green
         description: A variable with choices.
       test_path:
