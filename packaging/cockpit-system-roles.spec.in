@@ -34,6 +34,9 @@ BuildRequires: nodejs-esbuild
 %endif
 
 Requires: cockpit-bridge
+Requires: ansible-core
+Requires: ansible-collection-ansible-posix
+Requires: linux-system-roles
 
 %{NPM_PROVIDES}
 
