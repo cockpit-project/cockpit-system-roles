@@ -18,6 +18,7 @@ import { Label, LabelGroup, LabelColor, LabelStatus } from '@patternfly/react-co
 import { Icon } from '@patternfly/react-core/dist/esm/components/Icon';
 import { RhUiCheckIcon, RhUiMinusIcon, PlayIcon, StopIcon, StethoscopeIcon } from '@patternfly/react-icons';
 import { EmptyState, EmptyStateBody } from '@patternfly/react-core/dist/esm/components/EmptyState';
+import { Content, ContentVariants } from '@patternfly/react-core/dist/esm/components/Content';
 
 import { toaster } from "./toaster";
 import { AppConfig, RoleConfig } from "./config";
@@ -25,8 +26,8 @@ import { run_debouncers_now, ExpandableTr, short_role_name, WithExcuse } from ".
 import { SystemRoles } from "./roles";
 import { validate_all, Validation } from "./edit";
 
+import stdout_callback_py from "./stdout-callback-py.txt";
 import prepare_playbook_run_py from "./prepare-playbook-run.py";
-import { Content, ContentVariants } from '@patternfly/react-core/dist/esm/components/Content';
 
 const _ = cockpit.gettext;
 
@@ -665,6 +666,7 @@ export const PlaybookRunner = ({
             if (validate_all(config, system_roles).invalid)
                 return;
             const data = {
+                stdout_callback_code: stdout_callback_py,
                 check_mode: dry,
                 roles: config.config.roles,
             };
