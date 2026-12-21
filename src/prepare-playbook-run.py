@@ -44,10 +44,19 @@ except yaml.YAMLError as err:
     sys.stderr.write(f"YAML error: {err}\n")
     exit(1)
 
-check_mode = "--check" if data["check_mode"] else ""
-
 os.umask(0o077)
 os.makedirs(rundir, exist_ok=True)
+
+callback = "ansible.posix.jsonl"
+
+stdout_callback_code = data.get("stdout_callback_code")
+if stdout_callback_code:
+    del data["stdout_callback_code"]
+    with open(rundir + "/stdout_callback.py", "w") as io:
+        io.write(stdout_callback_code)
+        callback = "stdout_callback"
+
+check_mode = "--check" if data["check_mode"] else ""
 
 with open(rundir + "/playbook.yml", "w") as io:
     yaml.dump(playbook, io, default_flow_style=False)
@@ -66,7 +75,8 @@ umask 077
 cat <<'EOF' >./run.out
 {json.dumps(start_event)}
 EOF
-export ANSIBLE_STDOUT_CALLBACK=ansible.posix.jsonl
+export ANSIBLE_CALLBACK_PLUGINS=$PWD
+export ANSIBLE_STDOUT_CALLBACK={callback}
 rc=0
 ansible-playbook -i localhost, -c local {check_mode} "./playbook.yml" 2>"./run.err" >>"./run.out" || rc=$?
 echo "{{\\"_event\\": \\"cockpit_system_roles_run_finish\\", \\"exit_code\\": $rc}}" >>./run.out
